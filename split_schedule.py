@@ -594,6 +594,44 @@ def get_export_file_name(doc_meta, elements):
     week_num = get_week_number_from_doc(doc_meta, elements)
     return f"KH TTKS TỔ TPTV-{week_num}"
 
+def fix_split_to_headers(elements):
+    """Một số PDF cắt chữ "Tổ <số>" thành nhiều mảnh (vd: 'T' + 'ổ 11', 'Tổ' + '1' + '2').
+    Gộp lại để mọi ca đều được nhận diện là một tổ riêng, tránh ca sau bị nuốt vào ca trước."""
+    if not elements:
+        return elements
+
+    def is_to_line(t):
+        tt = re.sub(r'\s+', ' ', t.strip())
+        if re.match(r'^Tổ\s*\d+$', tt, re.IGNORECASE):
+            return True
+        return bool(re.match(r'^Tổ$', tt, re.IGNORECASE) or re.match(r'^ổ\s*\d+$', tt, re.IGNORECASE))
+
+    out = [dict(el) for el in elements]
+    i = 0
+    while i < len(out):
+        e = out[i]
+        txt = e['text'].strip()
+        if e.get('col') == 2 and (txt == 'T' or txt in ('Tổ', 'TỔ')):
+            j = i + 1
+            frag = []
+            while j < len(out) and out[j]['page'] == e['page'] and out[j].get('col') == 2 \
+                    and abs(out[j]['y'] - e['y']) < 4 and len(frag) < 3:
+                ft = out[j]['text'].strip()
+                if not re.match(r'^(?:\d{1,3}|[ổỔ]\s*\d{1,3})$', ft):
+                    break
+                frag.append(j)
+                j += 1
+            if frag:
+                merged = ''.join([txt] + [out[k]['text'].strip() for k in frag])
+                candidates = [k for k in range(i, j) if is_to_line(''.join(out[z]['text'].strip() for z in range(i, k + 1)))]
+                if is_to_line(merged):
+                    e['text'] = re.sub(r'\s+', ' ', merged)
+                    for k in reversed(frag):
+                        del out[k]
+        i += 1
+    return out
+
+
 def extract_doc_metadata(elements):
     meta = {
         'agency_dept': 'PHÒNG CẢNH SÁT GIAO THÔNG',
@@ -731,6 +769,7 @@ def process_schedule(pdf_path, officers=None, output_docx=None):
 
     print(f"[*] Đang đọc và bóc tách file PDF: {pdf_path}...")
     elements = parse_pdf_elements(pdf_path)
+    elements = fix_split_to_headers(elements)
 
     doc_meta = extract_doc_metadata(elements)
     print(f"[*] Kế hoạch: {doc_meta['title']} {doc_meta['date_range']}")

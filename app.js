@@ -916,7 +916,41 @@ function formatCalculatedDate(baseDate, dayOffset) {
     return formatVietnameseDate(d);
 }
 
+// Một số PDF cắt chữ "Tổ <số>" thành nhiều mảnh (vd: 'T' + 'ổ 11', 'Tổ' + '1' + '2').
+// Gộp lại để mọi ca đều được nhận diện là một tổ riêng, tránh ca sau bị nuốt vào ca trước.
+function fixSplitToHeaders(runs) {
+    const out = runs.map(r => ({ ...r }));
+    const isNumFrag = t => /^(?:\d{1,3}|[ổỔ]\s*\d{1,3})$/.test(t);
+    const isToLine = t => {
+        const tt = t.replace(/\s+/g, ' ').trim();
+        return /^Tổ\s*\d+$/iu.test(tt) || /^Tổ$/iu.test(tt) || /^ổ\s*\d+$/iu.test(tt);
+    };
+
+    for (let i = 0; i < out.length; i++) {
+        const e = out[i];
+        const txt = (e.text || '').trim();
+        if (e.col !== 2 || (txt !== 'T' && txt !== 'Tổ')) continue;
+
+        const frag = [];
+        for (let j = i + 1; j < out.length && frag.length < 3; j++) {
+            const f = out[j];
+            if (f.p !== e.p || f.col !== 2 || Math.abs(f.y - e.y) >= 4) break;
+            if (!isNumFrag((f.text || '').trim())) break;
+            frag.push(j);
+        }
+        if (!frag.length) continue;
+
+        const merged = [txt, ...frag.map(k => out[k].text.trim())].join('');
+        if (!isToLine(merged)) continue;
+
+        e.text = merged.replace(/\s+/g, ' ');
+        for (let k = frag.length - 1; k >= 0; k--) out.splice(frag[k], 1);
+    }
+    return out;
+}
+
 function parseWeeklyScheduleFromRuns(allRuns, docMetadata) {
+    allRuns = fixSplitToHeaders(allRuns);
     const DAY_TARGETS = [
         { name: "Thứ hai", aliases: ["thứ hai", "thứ 2"] },
         { name: "Thứ ba",  aliases: ["thứ ba", "thứ 3"] },

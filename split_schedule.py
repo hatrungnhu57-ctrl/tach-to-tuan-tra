@@ -391,8 +391,53 @@ def is_header_line(l):
 
     return False
 
+# Dòng cán bộ trong cột 2 đôi khi bị PDF cắt thành nhiều mảnh rời: '1.' | 'Đ/c' | 'Tên'.
+# Mỗi mảnh thành một dòng riêng nên chỉ mảnh chứa "Đ/c" được in đậm, tên bị mất đậm.
+_ROLE_ONLY_RE = re.compile(r'^(?:Tổ\s+)?(?:trưởng|viên|phó)$', re.IGNORECASE)
+_OFFICER_FRAG_RE = re.compile(r'^(?:\d+|\.|Đ\s*/\s*c|\d+\s*\.|\d+\s*\.\s*Đ\s*/\s*c|\.\s*Đ\s*/\s*c)$')
+_OFFICER_FULL_RE = re.compile(r'^\d+\s*\.\s*Đ\s*/\s*c\s+\S', re.IGNORECASE)
+
+
+def _merge_officer_fragments(lines):
+    """Ghép các mảnh '1.' | '.' | 'Đ/c' rồi gắn tên đi ngay sau thành một dòng cán bộ."""
+    out = []
+    i = 0
+    while i < len(lines):
+        l = lines[i].strip()
+        # 'Tổ' + 'trưởng' bị tách rời
+        if l == 'Tổ' and i + 1 < len(lines) and re.fullmatch(r'trưởng|viên|phó', lines[i + 1].strip(), re.IGNORECASE):
+            out.append('Tổ ' + lines[i + 1].strip())
+            i += 2
+            continue
+        # Gom các mảnh số thứ tự / "Đ/c" đứng liền nhau
+        if _OFFICER_FRAG_RE.match(l):
+            parts = [l]
+            i += 1
+            while i < len(lines) and _OFFICER_FRAG_RE.match(lines[i].strip()) and len(parts) < 3:
+                parts.append(lines[i].strip())
+                i += 1
+            head = ' '.join(parts).replace(' .', '.')
+            head = re.sub(r'^(\d+)\s*\.?\s*(Đ\s*/\s*c)?$', lambda m: (m.group(1) + '. ' if m.group(1) else '') + ('Đ/c' if m.group(2) else ''), head).strip()
+            # Gắn tên đi ngay sau, trừ khi đó là dòng vai trò
+            if i < len(lines) and not _ROLE_ONLY_RE.match(lines[i].strip()):
+                out.append(f"{head} {lines[i].strip()}".strip())
+                i += 1
+            else:
+                out.append(head)
+            continue
+        out.append(l)
+        i += 1
+    return out
+
+
 def clean_cell_lines(lines):
     if not lines: return []
+    # Tiêu đề "Tổ 20" đôi khi bị cắt thành dòng "Tổ 2" + dòng "0"
+    lines = list(lines)
+    for k in range(len(lines) - 1):
+        if re.fullmatch(r'Tổ\s*\d', lines[k].strip()) and re.fullmatch(r'\d', lines[k + 1].strip()):
+            lines[k] = lines[k].strip() + lines[k + 1].strip()
+            lines[k + 1] = ''
     raw = '\n'.join(lines)
 
     raw = re.sub(r'(\*?\s*Tuần tra,\s*kiểm soát\s*cơ động\s*):?\s*\+\d+', r'\1:', raw, flags=re.IGNORECASE)
@@ -489,9 +534,10 @@ def clean_cell_lines(lines):
         l = re.sub(r'\bđ\s+ối\b', 'đối', l, flags=re.IGNORECASE)
         l = re.sub(r'\bt\s+ượng\b', 'tượng', l, flags=re.IGNORECASE)
         l = split_glued_vietnamese_words(l)
+        l = re.sub(r'Đ\s*/\s*c\s*', 'Đ/c ', l)
         clean.append(l)
 
-    return clean
+    return _merge_officer_fragments(clean)
 
 def escape_xml(unsafe):
     if not unsafe: return ''
@@ -611,19 +657,19 @@ def fix_split_to_headers(elements):
     while i < len(out):
         e = out[i]
         txt = e['text'].strip()
-        if e.get('col') == 2 and (txt == 'T' or txt in ('Tổ', 'TỔ')):
+        if e.get('col') == 2 and (txt in ('T', 'Tổ', 'TỔ') or re.fullmatch(r'T\s*[ổỔ]', txt)):
             j = i + 1
             frag = []
             while j < len(out) and out[j]['page'] == e['page'] and out[j].get('col') == 2 \
                     and abs(out[j]['y'] - e['y']) < 4 and len(frag) < 3:
                 ft = out[j]['text'].strip()
-                if not re.match(r'^(?:\d{1,3}|[ổỔ]\s*\d{1,3})$', ft):
+                # Mảnh rời có thể là 'ổ', 'ổ 11', '20', '1', '9', '.'
+                if not re.match(r'^(?:[ổỔ]\s*\d{0,3}|\d{1,3}|\.)$', ft):
                     break
                 frag.append(j)
                 j += 1
             if frag:
                 merged = ''.join([txt] + [out[k]['text'].strip() for k in frag])
-                candidates = [k for k in range(i, j) if is_to_line(''.join(out[z]['text'].strip() for z in range(i, k + 1)))]
                 if is_to_line(merged):
                     e['text'] = re.sub(r'\s+', ' ', merged)
                     for k in reversed(frag):

@@ -598,6 +598,14 @@ function splitGluedVietnameseWords(text) {
 
 function cleanCellLines(lines) {
     if (!lines || lines.length === 0) return [];
+    // Tiêu đề "Tổ 20" đôi khi bị cắt thành dòng "Tổ 2" + dòng "0"
+    lines = lines.slice();
+    for (let k = 0; k < lines.length - 1; k++) {
+        if (/^Tổ\s*\d$/.test(lines[k].trim()) && /^\d$/.test(lines[k + 1].trim())) {
+            lines[k] = lines[k].trim() + lines[k + 1].trim();
+            lines[k + 1] = '';
+        }
+    }
     let raw = lines.join('\n');
 
     // 1. Remove stray chainage numbers that attached to header lines
@@ -700,6 +708,7 @@ function cleanCellLines(lines) {
         l = l.replace(/\bt\s+ượng\b/gi, 'tượng');
 
         // Fix officer spacing
+        l = l.replace(/Đ\s*\/\s*c\s*/g, 'Đ/c ');
         l = l.replace(/Đ\/c\s*([A-Za-zÀ-ỹ]+)/g, 'Đ/c $1');
         l = l.replace(/(\d{2}h\d{2})\s*-\s*(\d{2}h\d{2})/g, '$1 - $2');
         l = l.replace(/(\d{2}h\d{2})-(\d{2}h\d{2})/g, '$1 - $2');
@@ -715,7 +724,50 @@ function cleanCellLines(lines) {
         clean.push(l);
     }
 
-    return clean;
+    return mergeOfficerFragments(clean);
+}
+
+// Dòng cán bộ ở cột 2 đôi khi bị PDF cắt thành nhiều mảnh rời: '1.' | 'Đ/c' | 'Tên'.
+// Mỗi mảnh thành một dòng riêng nên chỉ mảnh chứa "Đ/c" được in đậm, tên bị mất đậm.
+const ROLE_ONLY_RE = /^(?:Tổ\s+)?(?:trưởng|viên|phó)$/i;
+const OFFICER_FRAG_RE = /^(?:\d+|\.|Đ\s*\/\s*c|\d+\s*\.|\d+\s*\.\s*Đ\s*\/\s*c|\.\s*Đ\s*\/\s*c)$/;
+
+function mergeOfficerFragments(lines) {
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+        const l = (lines[i] || '').trim();
+        // 'Tổ' + 'trưởng' bị tách rời
+        if (l === 'Tổ' && i + 1 < lines.length && /^(?:trưởng|viên|phó)$/i.test((lines[i + 1] || '').trim())) {
+            out.push('Tổ ' + lines[i + 1].trim());
+            i += 2;
+            continue;
+        }
+        // Gom các mảnh số thứ tự / "Đ/c" đứng liền nhau
+        if (OFFICER_FRAG_RE.test(l)) {
+            const parts = [l];
+            i++;
+            while (i < lines.length && OFFICER_FRAG_RE.test((lines[i] || '').trim()) && parts.length < 3) {
+                parts.push(lines[i].trim());
+                i++;
+            }
+            let head = parts.join(' ').replace(/\s+\./g, '.');
+            const mm = head.match(/^(\d+)\s*\.?\s*(Đ\s*\/\s*c)?$/);
+            if (mm) head = (mm[1] ? mm[1] + '. ' : '') + (mm[2] ? 'Đ/c' : '');
+            head = head.trim();
+            // Gắn tên đi ngay sau, trừ khi đó là dòng vai trò
+            if (i < lines.length && !ROLE_ONLY_RE.test((lines[i] || '').trim())) {
+                out.push((head + ' ' + lines[i].trim()).trim());
+                i++;
+            } else {
+                out.push(head);
+            }
+            continue;
+        }
+        out.push(l);
+        i++;
+    }
+    return out;
 }
 
 function extractDocMetadata(allRuns) {
@@ -920,7 +972,8 @@ function formatCalculatedDate(baseDate, dayOffset) {
 // Gộp lại để mọi ca đều được nhận diện là một tổ riêng, tránh ca sau bị nuốt vào ca trước.
 function fixSplitToHeaders(runs) {
     const out = runs.map(r => ({ ...r }));
-    const isNumFrag = t => /^(?:\d{1,3}|[ổỔ]\s*\d{1,3})$/.test(t);
+    // Mảnh rời có thể là 'ổ', 'ổ 11', '20', '1', '9', '.'
+    const isNumFrag = t => /^(?:[ổỔ]\s*\d{0,3}|\d{1,3}|\.)$/.test(t);
     const isToLine = t => {
         const tt = t.replace(/\s+/g, ' ').trim();
         return /^Tổ\s*\d+$/iu.test(tt) || /^Tổ$/iu.test(tt) || /^ổ\s*\d+$/iu.test(tt);
@@ -929,7 +982,7 @@ function fixSplitToHeaders(runs) {
     for (let i = 0; i < out.length; i++) {
         const e = out[i];
         const txt = (e.text || '').trim();
-        if (e.col !== 2 || (txt !== 'T' && txt !== 'Tổ')) continue;
+        if (e.col !== 2 || !(txt === 'T' || txt === 'Tổ' || /^T\s*[ổỔ]$/.test(txt))) continue;
 
         const frag = [];
         for (let j = i + 1; j < out.length && frag.length < 3; j++) {

@@ -6,7 +6,7 @@ const DEFAULT_OFFICERS = [
     "Võ Hoàng Tuấn",
     "Nguyễn Thị Ửng",
     "Lý Thị Hồng Lài",
-    "Trần Minh Thắng",
+    "Lý Trường Giang",
     "Nguyễn Vũ Cường",
     "Nguyễn Văn Nhiệm",
     "Phạm Lê Duy",
@@ -15,8 +15,26 @@ const DEFAULT_OFFICERS = [
     "Hà Trung Nhu"
 ];
 
+// Cập nhật nhân sự: đ/c Trần Minh Thắng chuyển công tác -> thay bằng đ/c Lý Trường Giang
+function loadOfficersList() {
+    let saved = [];
+    try {
+        saved = JSON.parse(localStorage.getItem('tv_officers') || '[]');
+    } catch (e) {
+        saved = [];
+    }
+    if (!Array.isArray(saved) || saved.length === 0) return [...DEFAULT_OFFICERS];
+
+    const idx = saved.indexOf("Trần Minh Thắng");
+    if (idx !== -1) {
+        saved[idx] = "Lý Trường Giang";
+        localStorage.setItem('tv_officers', JSON.stringify(saved));
+    }
+    return saved;
+}
+
 // Initialize State
-let officersList = JSON.parse(localStorage.getItem('tv_officers') || JSON.stringify(DEFAULT_OFFICERS));
+let officersList = loadOfficersList();
 let currentPdfFile = null;
 let parsedSchedule = [];
 let currentDocMetadata = null;

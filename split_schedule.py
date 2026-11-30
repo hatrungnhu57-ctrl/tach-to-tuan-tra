@@ -20,7 +20,7 @@ DEFAULT_OFFICERS = [
     "Võ Hoàng Tuấn",
     "Nguyễn Thị Ửng",
     "Lý Thị Hồng Lài",
-    "Trần Minh Thắng",
+    "Lý Trường Giang",
     "Nguyễn Vũ Cường",
     "Nguyễn Văn Nhiệm",
     "Phạm Lê Duy",
@@ -322,6 +322,7 @@ def split_glued_vietnamese_words(text):
         (r'Tuầntra,kiểmsoátcơđộng', 'Tuần tra, kiểm soát cơ động'),
         (r'Tuầntra,kiểmsoát', 'Tuần tra, kiểm soát '),
         (r'kiểmsoátcơđộng', 'kiểm soát cơ động'),
+        (r'cơđộng', 'cơ động'),
         (r'Kiểmsoáttại01điểm', 'Kiểm soát tại 01 điểm '),
         (r'Kiểmsoáttạimộtđiểm', 'Kiểm soát tại một điểm '),
         (r'trênđườnggiaothông', 'trên đường giao thông'),
@@ -401,8 +402,8 @@ def clean_cell_lines(lines):
     raw = re.sub(r':\s*\+\d+', ':', raw)
 
     # Fix and unify all combined headings FIRST (including all variants with colons, newlines, duplicate bullets)
-    raw = re.sub(r'\*?\s*Tuần\s*tra,\s*kiểm\s*soát\s*cơ\s*động:?\s*(?:\r?\n|\s)*(?:kết\s*hợp\s*với|hợp\s*với):?\s*(?:\r?\n|\s)*\*?\s*Kiểm\s*soát\s*tại\s*một\s*điểm\s*(?:\r?\n|\s)*trên\s*đường\s*giao\s*thông:?', '* Tuần tra, kiểm soát cơ động kết hợp với kiểm soát tại một điểm trên đường giao thông:', raw, flags=re.IGNORECASE)
-    raw = re.sub(r'\*?\s*Tuần\s*tra,\s*kiểm\s*soát\s*cơ\s*động:?\s*(?:\r?\n|\s)*(?:kết\s*hợp\s*với|hợp\s*với):?\s*(?:\r?\n|\s)*\*?\s*kiểm\s*soát\s*tại\s*một\s*điểm\s*(?:\r?\n|\s)*trên\s*đường\s*giao\s*thông:?', '* Tuần tra, kiểm soát cơ động kết hợp với kiểm soát tại một điểm trên đường giao thông:', raw, flags=re.IGNORECASE)
+    comb_pattern = r'(?:\*|\b1\.)?\s*Tuần\s*tra,\s*kiểm\s*soát\s*cơ\s*động:?\s*(?:\r?\n|\s)*(?:kết\s*hợp\s*với|hợp\s*với):?\s*(?:\r?\n|\s)*(?:\*|\b2\.)?\s*[Kk]iểm\s*soát\s*tại\s*(?:một|01)\s*điểm\s*(?:\r?\n|\s)*trên\s*đường\s*giao\s*thông:?'
+    raw = re.sub(comb_pattern, '* Tuần tra, kiểm soát cơ động kết hợp với kiểm soát tại một điểm trên đường giao thông:', raw, flags=re.IGNORECASE)
 
     raw = re.sub(r'\*?\s*Tuần\s*tra,\s*kiểm\s*soát\s*công\s*khai:?\s*(?:\r?\n|\s)*(?:kết\s*hợp\s*với|hợp\s*với):?\s*(?:\r?\n|\s)*\*?\s*(?:hoá|hóa)\s*trang:?', '* Tuần tra, kiểm soát công khai kết hợp với hoá trang:', raw, flags=re.IGNORECASE)
 
@@ -411,8 +412,7 @@ def clean_cell_lines(lines):
     raw = re.sub(r'([^\n])\s*(-\s*Tuyến:|-\s*Thời gian:|-\s*Đối tượng:|-\s*Nhiệm vụ:)', r'\1\n$2', raw, flags=re.IGNORECASE)
 
     # Re-verify combined heading after line separation
-    raw = re.sub(r'\*?\s*Tuần\s*tra,\s*kiểm\s*soát\s*cơ\s*động:?\s*(?:\r?\n|\s)*(?:kết\s*hợp\s*với|hợp\s*với):?\s*(?:\r?\n|\s)*\*?\s*Kiểm\s*soát\s*tại\s*một\s*điểm\s*(?:\r?\n|\s)*trên\s*đường\s*giao\s*thông:?', '* Tuần tra, kiểm soát cơ động kết hợp với kiểm soát tại một điểm trên đường giao thông:', raw, flags=re.IGNORECASE)
-    raw = re.sub(r'\*?\s*Tuần\s*tra,\s*kiểm\s*soát\s*cơ\s*động:?\s*(?:\r?\n|\s)*(?:kết\s*hợp\s*với|hợp\s*với):?\s*(?:\r?\n|\s)*\*?\s*kiểm\s*soát\s*tại\s*một\s*điểm\s*(?:\r?\n|\s)*trên\s*đường\s*giao\s*thông:?', '* Tuần tra, kiểm soát cơ động kết hợp với kiểm soát tại một điểm trên đường giao thông:', raw, flags=re.IGNORECASE)
+    raw = re.sub(comb_pattern, '* Tuần tra, kiểm soát cơ động kết hợp với kiểm soát tại một điểm trên đường giao thông:', raw, flags=re.IGNORECASE)
     raw = re.sub(r'\*?\s*Tuần\s*tra,\s*kiểm\s*soát\s*công\s*khai:?\s*(?:\r?\n|\s)*(?:kết\s*hợp\s*với|hợp\s*với):?\s*(?:\r?\n|\s)*\*?\s*(?:hoá|hóa)\s*trang:?', '* Tuần tra, kiểm soát công khai kết hợp với hoá trang:', raw, flags=re.IGNORECASE)
 
     if 'QL53' in raw and ('43' in raw or '166' in raw) and 'Trà Vinh cũ' in raw:
@@ -646,15 +646,25 @@ def extract_doc_metadata(elements):
         r'\((\d{1,2})[\/\.\-](\d{1,2})(?:[\/\.\-](\d{2,4}))?\s*(?:đến|-|–)\s*(\d{1,2})[\/\.\-](\d{1,2})(?:[\/\.\-](\d{2,4}))?\)'
     ]
 
+    def normalize_date_str(s):
+        if not s: return ""
+        s = re.sub(r'(\d)\s+(\d)', r'\1\2', s)
+        s = re.sub(r'(\d)\s+([\/\.\-])', r'\1\2', s)
+        s = re.sub(r'([\/\.\-])\s+(\d)', r'\1\2', s)
+        s = re.sub(r'\s*([\/\.\-])\s*', r'\1', s)
+        return s
+
     dr_m = None
     for line in p1_lines:
+        norm_line = normalize_date_str(line)
         for pat in dr_patterns:
-            dr_m = re.search(pat, line, re.IGNORECASE)
+            dr_m = re.search(pat, norm_line, re.IGNORECASE) or re.search(pat, line, re.IGNORECASE)
             if dr_m: break
         if dr_m: break
     if not dr_m:
+        norm_p1 = normalize_date_str(p1_full_text)
         for pat in dr_patterns:
-            dr_m = re.search(pat, p1_full_text, re.IGNORECASE)
+            dr_m = re.search(pat, norm_p1, re.IGNORECASE) or re.search(pat, p1_full_text, re.IGNORECASE)
             if dr_m: break
 
     if dr_m:
@@ -763,11 +773,21 @@ def process_schedule(pdf_path, officers=None, output_docx=None):
                     f_d, f_m, f_y = map(int, found_date.split('/'))
                     doc_meta['start_date'] = datetime.date(f_y, f_m, f_d)
 
+                day_page = e['page']
+                day_start_idx = idx
+                for k in range(len(elements)):
+                    if elements[k]['page'] == day_page:
+                        txt = elements[k]['text'].strip()
+                        if 'Tổ Cảnh sát' in txt or 'Tổ CSGT' in txt: continue
+                        if re.match(r'^Tổ\s*1\b', txt, re.I) or (txt.lower() == 'tổ' and k + 1 < len(elements) and elements[k+1]['text'].strip() == '1'):
+                            day_start_idx = k
+                            break
+
                 day_indices.append({
                     'day_index': current_target_idx,
                     'name': d_name,
                     'date': found_date,
-                    'idx': idx
+                    'idx': day_start_idx
                 })
                 current_target_idx += 1
 
@@ -809,8 +829,13 @@ def process_schedule(pdf_path, officers=None, output_docx=None):
         for j, e in enumerate(day_elems):
             t = e['text'].strip()
             if "Tổ Cảnh sát" in t or "Tổ CSGT" in t: continue
-            m = re.match(r'^Tổ\s*(\d+)', t, re.IGNORECASE)
-            if m: to_starts.append((j, f"Tổ {m.group(1)}"))
+            m = re.match(r'^Tổ\s*(\d+)(?:\s+(\d+))?', t, re.IGNORECASE)
+            if m:
+                to_num = (m.group(1) + m.group(2)) if m.group(2) else m.group(1)
+                if not m.group(2) and j + 1 < len(day_elems) and day_elems[j+1]['text'].strip().isdigit():
+                    if abs(day_elems[j+1]['y'] - e['y']) < 4:
+                        to_num = m.group(1) + day_elems[j+1]['text'].strip()
+                to_starts.append((j, f"Tổ {to_num}"))
             elif t.lower() == 'tổ' and j + 1 < len(day_elems) and day_elems[j+1]['text'].strip().isdigit():
                 to_starts.append((j, f"Tổ {day_elems[j+1]['text'].strip()}"))
 
@@ -831,8 +856,9 @@ def process_schedule(pdf_path, officers=None, output_docx=None):
             matched = []
             for off in officers:
                 words = off.split()
-                pattern = r'\b' + r'\s+'.join(re.escape(w) for w in words) + r'\b'
-                if off == "Võ Hoàng Tuấn": pattern = r'\b(Võ|Vơ)\s+Hoàng\s+Tuấn\b'
+                pattern = r'(?:(?<!\w)|(?<=Đ/c))\s*' + r'\s*'.join(re.escape(w) for w in words) + r'(?!\w)'
+                if off == "Võ Hoàng Tuấn":
+                    pattern = r'(?:(?<!\w)|(?<=Đ/c))\s*(?:Võ|Vơ)\s*Hoàng\s*Tuấn(?!\w)'
                 if re.search(pattern, col2_full, re.IGNORECASE): matched.append(off)
 
             if matched:
@@ -858,6 +884,8 @@ def process_schedule(pdf_path, officers=None, output_docx=None):
                 if re.match(r'^Tổ\s*\d+', l, re.IGNORECASE) or l.lower() == 'tổ':
                     s['col2_lines'][l_idx] = new_to_name
                     found_to_header = True
+                    if l_idx + 1 < len(s['col2_lines']) and s['col2_lines'][l_idx + 1].strip().isdigit():
+                        s['col2_lines'].pop(l_idx + 1)
                     break
             if not found_to_header:
                 s['col2_lines'].insert(0, new_to_name)
@@ -870,7 +898,12 @@ def process_schedule(pdf_path, officers=None, output_docx=None):
     export_name = get_export_file_name(doc_meta, elements)
     if output_docx is None and pdf_path:
         dir_name = os.path.dirname(pdf_path) or "."
-        output_docx = os.path.join(dir_name, f"{export_name}.docx")
+        candidate = os.path.join(dir_name, f"{export_name}.docx")
+        try:
+            with open(candidate, 'a'): pass
+            output_docx = candidate
+        except Exception:
+            output_docx = os.path.join(".", f"{export_name}.docx")
 
     if output_docx:
         export_docx(parsed_days, output_docx, doc_meta)
@@ -1178,7 +1211,12 @@ def export_docx(parsed_days, output_path, doc_meta=None):
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         pdf_file = sys.argv[1]
-        out_docx = sys.argv[2] if len(sys.argv) > 2 else None
+        out_docx = None
+        if len(sys.argv) > 2:
+            if sys.argv[2] == "--output-docx" and len(sys.argv) > 3:
+                out_docx = sys.argv[3]
+            elif sys.argv[2] != "--output-docx":
+                out_docx = sys.argv[2]
         process_schedule(pdf_file, output_docx=out_docx)
     else:
         # Prompt user interactively

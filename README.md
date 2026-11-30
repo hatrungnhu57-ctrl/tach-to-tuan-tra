@@ -1,6 +1,6 @@
 # ỨNG DỤNG TÁCH TỔ TUẦN TRA - KẾ HOẠCH TUẦN CSGT (MẪU 03/TT)
 
-Ứng dụng web tự động đọc Kế hoạch tuần tra, kiểm soát giao thông tổng thể (File PDF Mẫu số 03/TT của Bộ Công an), tự động quét và lọc ra các ca trực thuộc **Tổ Trà Vinh** (hoặc bất kỳ Tổ nào), tự động gộp dòng ngày/thứ để bảng biểu gọn gàng, rõ ràng, giúp cán bộ chiến sĩ dễ dàng tra cứu và ghi vào **Sổ Nhật ký tuần tra (NKTT)**.
+Ứng dụng tự động đọc Kế hoạch tuần tra, kiểm soát giao thông tổng thể (File PDF Mẫu số 03/TT của Bộ Công an), tự động quét và lọc ra các ca trực thuộc **Tổ Trà Vinh** (hoặc bất kỳ Tổ nào), tự động gộp dòng ngày/thứ để bảng biểu gọn gàng, rõ ràng, giúp cán bộ chiến sĩ dễ dàng tra cứu và ghi vào **Sổ Nhật ký tuần tra (NKTT)**.
 
 ---
 
@@ -16,54 +16,51 @@
 
 3. **Xuất file Word (.docx) chuẩn Mẫu số 03/TT:**
    - Tạo file Word hoàn chỉnh gồm: Quốc hiệu, Tiêu ngữ, Tên cơ quan, Căn cứ pháp lý, Bảng 6 cột chuẩn quy định, Mục 2 (Nhiệm vụ khác), Nơi nhận và Chữ ký Lãnh đạo Đội / Phòng.
-   - Khổ giấy ngang A4 chuẩn in ấn.
+   - Khổ giấy ngang A4, phông chữ Times New Roman chuẩn in ấn.
+   - **Tên cán bộ in đậm**, **chức danh in thường**, **biển số xe in đậm**, **lý trình Km hiển thị dạng chỉ số trên**.
 
-4. **Chạy trực tiếp 100% trên Trình duyệt (Client-Side):**
+4. **Chạy trực tiếp 100% Offline hoặc Trình duyệt Web:**
    - Không gửi dữ liệu lên máy chủ ngoài, an toàn và bảo mật tuyệt đối cho tài liệu ngành.
-   - Chạy mượt mà trên máy tính, laptop, điện thoại.
-
-5. **Tùy chỉnh danh sách cán bộ linh hoạt:**
-   - Có sẵn 13 cán bộ Tổ Trà Vinh mặc định.
-   - Có thể thêm, sửa, xóa hoặc đổi sang danh sách của Tổ khác khi có thay đổi nhân sự.
+   - Hỗ trợ cả **Windows**, **macOS**, và **Điện thoại di động**.
 
 ---
 
-## 🚀 HƯỚNG DẪN ĐƯA LÊN GITHUB & CHẠY MIỄN PHÍ VỚI GITHUB PAGES
+## 🖥️ HƯỚNG DẪN CHẠY OFFLINE TRÊN MÁY TÍNH (KHÔNG CẦN MẠNG)
 
-Chỉ với 3 bước đơn giản, anh em có thể đưa lên GitHub để tất cả đồng chí trong Tổ cùng dùng qua trình duyệt:
+### 🪟 Dành cho máy tính Windows:
+1. Mở thư mục phần mềm trên máy tính.
+2. **Kéo thả trực tiếp file PDF Kế hoạch tuần thả đè vào file `Chay_Tach_To_Offline.bat`**  
+   *(hoặc nhấp đúp vào `Chay_Tach_To_Offline.bat` rồi kéo file PDF vào cửa sổ đen)*.
+3. Phần mềm sẽ tự động chạy và tạo ngay file Word kết quả trong cùng thư mục!
 
-### Bước 1: Đẩy mã nguồn lên GitHub
-Nếu dùng Git trên máy tính:
-```bash
-git init
-git add .
-git commit -m "feat: Phan mem tach to tuan tra CSGT"
-git branch -M main
-git remote add origin https://github.com/<tai-khoan-cua-ban>/tach-to-tuan-tra-csgt.git
-git push -u origin main
-```
+### 🍎 Dành cho máy tính Mac (macOS):
+1. Mở thư mục phần mềm trong Finder.
+2. **Nhấp đúp vào file `Chay_Tach_To_Offline.command`**.
+3. Kéo thả file PDF Kế hoạch tuần vào rồi bấm **Enter**.
+4. File Word kết quả sẽ được tạo ngay lập tức!
 
-### Bước 2: Kích hoạt GitHub Pages
-1. Vào repository trên GitHub -> Chọn tab **Settings** (Cài đặt).
-2. Ở thanh bên trái, chọn mục **Pages**.
-3. Tại phần **Build and deployment** -> **Branch**, chọn nhánh `main` và thư mục `/ (root)` -> Bấm **Save**.
-
-### Bước 3: Sử dụng
-Sau 1-2 phút, GitHub sẽ cung cấp một đường link (ví dụ: `https://<ten-tai-khoan>.github.io/tach-to-tuan-tra-csgt/`).  
-Anh em chỉ cần mở link này trên điện thoại hoặc máy tính:
-1. Nhấn chọn file PDF Kế hoạch tuần.
-2. Bấm **Bắt đầu tách ca Tổ Trà Vinh**.
-3. Xem bảng tổng hợp hoặc bấm **Xuất file Word (.docx)** để tải về.
+### 🌐 Hoặc mở trực tiếp file `index.html` bằng trình duyệt (Chrome, Edge, Cốc Cốc, Safari):
+- Nhấp đúp vào file **`index.html`** để dùng giao diện web trực quan ngay trên máy mà không cần mạng.
 
 ---
 
-## 💻 CHẠY OFFLINE BẰNG PYTHON (NẾU CẦN)
+## 🚀 HƯỚNG DẪN ĐƯA LÊN GITHUB PAGES (DÙNG CHUNG CHO CẢ TỔ TRÊN ĐIỆN THOẠI)
 
-Nếu muốn chạy offline bằng dòng lệnh trên máy tính:
+Chỉ với vài thao tác kéo thả file trên trình duyệt:
 
-```bash
-python3 split_schedule.py "duong_dan_file_ke_hoach_tuan.pdf" "KE_HOACH_TO_TRA_VINH.docx"
-```
+### Bước 1: Tạo kho lưu trữ trên GitHub
+1. Vào [github.com](https://github.com) -> Bấm dấu `+` chọn **New repository**.
+2. Đặt tên: `tach-to-tuan-tra` -> Chọn **Public** -> Bấm **Create repository**.
+
+### Bước 2: Tải file lên GitHub (Kéo thả chuột)
+1. Bấm **uploading an existing file** (hoặc **Add file** -> **Upload files**).
+2. Kéo thả 2 file **`index.html`** và **`app.js`** vào -> Bấm **Commit changes**.
+
+### Bước 3: Kích hoạt GitHub Pages
+1. Vào mục **Settings** -> Chọn **Pages** ở cột bên trái.
+2. Tại mục **Branch**, chọn nhánh `main` và thư mục `/ (root)` -> Bấm **Save**.
+3. Sau 1 phút, GitHub sẽ cấp link trang web: `https://<ten-tai-khoan>.github.io/tach-to-tuan-tra/`.
+4. Anh em trong Tổ chỉ cần mở link trên điện thoại hoặc máy tính để nạp file PDF và tải file Word về dùng!
 
 ---
 
@@ -75,7 +72,7 @@ python3 split_schedule.py "duong_dan_file_ke_hoach_tuan.pdf" "KE_HOACH_TO_TRA_VI
 4. Võ Hoàng Tuấn (Trung tá)
 5. Nguyễn Thị Ửng (Trung tá)
 6. Lý Thị Hồng Lài (Trung tá)
-7. Trần Minh Thắng (Thiếu tá)
+7. Lý Trường Giang (Thiếu tá)
 8. Nguyễn Vũ Cường (Thiếu tá)
 9. Nguyễn Văn Nhiệm (Đại uý)
 10. Phạm Lê Duy (Đại uý)

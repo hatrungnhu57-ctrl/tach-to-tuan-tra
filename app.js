@@ -30,7 +30,7 @@ const TEAMS = {
         key: "CT",
         label: "Tổ Châu Thành",
         shortLabel: "Tổ CT",
-        code: "TPCT",
+        code: "CHÂU THÀNH",
         storageKey: "ct_officers",
         defaultOfficers: [
             "Mai Ngọc Hà",
@@ -181,7 +181,7 @@ function getExportFileName(teamKey = currentTeamKey) {
 if (btnPrintPdf) {
     btnPrintPdf.addEventListener('click', () => {
         const origTitle = document.title;
-        document.title = currentTeamKey === 'ALL' ? `KH TTKS TỔ TPTV+TPCT-${getWeekNumberFromDoc(currentDocMetadata, window._lastAllRuns || [])}` : getExportFileName();
+        document.title = currentTeamKey === 'ALL' ? `KH TTKS TỔ TPTV+CHÂU THÀNH-${getWeekNumberFromDoc(currentDocMetadata, window._lastAllRuns || [])}` : getExportFileName();
         window.print();
         setTimeout(() => {
             document.title = origTitle;
@@ -1204,6 +1204,164 @@ function matchOfficersForTeam(text, teamKey, roster) {
     return [];
 }
 
+// Lọc cột 2 ("Tổ Cảnh sát giao thông") chỉ còn cán bộ thuộc danh sách tổ, đánh số lại 1, 2, ...
+const ENTRY_PREFIX_RE = /^\s*(?:(?:\d+\s*\.\s*)+)?(?:\.\s*)*(?:Đ\s*\/\s*c|Đ\s*\/|\/c|Đc|Đ)?\s*(.*)$/i;
+const ENTRY_NUM_RE = /^\s*(?:\d+\s*\.\s*)+/;
+const TO_HEADER_RE = /^T[ổôo]\s*\d*$/i;
+const EMBED_ENTRY_RE = /(?<=\S)\s*(?:\.\s*)?\s+(?=(?:\d+\s*\.\s*)+(?:Đ\s*\/\s*c|Đ\s*\/|\/c|Đc)\b)|(?<=[A-Za-zÀ-ỹĐ])\s+\.\s*(?=\d+\s*\.\s*(?:Đ\s*\/|\/c|Đc))/i;
+const DC_CONT_RE = /^(?:\/\s*c|\/\s*)/i;
+
+function joinDcFragments(lines) {
+    const out = [];
+    for (const raw of lines) {
+        const l = (raw || '').trim();
+        if (!l) continue;
+        if (out.length && /Đ\s*\/?\s*$/.test(out[out.length - 1]) && DC_CONT_RE.test(l)) {
+            const tail = l.replace(DC_CONT_RE, '').trim();
+            const prev = out[out.length - 1].replace(/(?:Đ\s*\/?|Đc)\s*$/, '').trim();
+            out[out.length - 1] = (prev + ' Đ/c ' + tail).trim();
+            continue;
+        }
+        if (l.toLowerCase() === 'c' && out.length && /Đ\s*\/?\s*$/.test(out[out.length - 1])) {
+            out[out.length - 1] = out[out.length - 1] + 'c';
+            continue;
+        }
+        out.push(l);
+    }
+    return out;
+}
+
+function splitEmbeddedEntries(lines) {
+    const seq = [];
+    for (const l of lines) {
+        if (!l || !l.trim()) continue;
+        for (const p of l.trim().split(EMBED_ENTRY_RE)) {
+            if (p && p.trim()) seq.push(p.trim());
+        }
+    }
+    return seq;
+}
+
+function isRoleFragment(p) {
+    const s = (p || '').trim().replace(/\s+/g, '').toLowerCase();
+    if (/^(?:t[ổôo]|tô)?(?:trưởn|rưởn|trưởng|rưởng|tưởn|tưởng|viê|viên|v|iên|en|n|g|ng|t)$/.test(s)) return true;
+    return ['tổ', 'tô', 'to', 't', 'phó'].includes(s);
+}
+
+function normalizeRoleTokens(tokens) {
+    if (!tokens || tokens.length === 0) return 'Tổ viên';
+    let joined = tokens.join(' ').toLowerCase().replace(/[\s.]+/g, '');
+    joined = joined.replace(/^(?:t[ổôo]|tô)/, '');
+    if (joined.startsWith('phó')) return 'Tổ phó';
+    if (joined.includes('ưở') || /^(?:tr|r|tư)/.test(joined)) return 'Tổ trưởng';
+    return 'Tổ viên';
+}
+
+function parseOfficerEntries(lines) {
+    let seq = splitEmbeddedEntries(joinDcFragments(lines));
+    if (seq.length && TO_HEADER_RE.test(seq[0])) seq = seq.slice(1);
+    const entries = [];
+    let cur = null;
+    for (const l of seq) {
+        if (ENTRY_NUM_RE.test(l) || /^\s*(?:\.\s*)*(?:Đ\s*\/\s*c|Đ\s*\/|\/c|Đc)/i.test(l)) {
+            if (cur !== null) entries.push(cur);
+            let rest = l.replace(ENTRY_NUM_RE, '').trim();
+            const mp = rest.match(ENTRY_PREFIX_RE);
+            if (mp) rest = (mp[1] || '').trim();
+            cur = rest ? [rest] : [];
+            continue;
+        }
+        if (cur === null) cur = [];
+        cur.push(l);
+    }
+    if (cur !== null) entries.push(cur);
+
+    const out = [];
+    for (let parts of entries) {
+        parts = parts.map(p => (p || '').trim()).filter(Boolean);
+        const roleTokens = [];
+        while (parts.length) {
+            const last = parts[parts.length - 1];
+            if (isRoleFragment(last)) {
+                roleTokens.unshift(parts.pop());
+                continue;
+            }
+            const m = last.match(/^(T[ổôo]\s*)([a-zà-ỹ]+)$/i);
+            if (m && /(viê|biê|iên|rưở|ưở|v|trưởn|viên)/i.test(m[2])) {
+                roleTokens.unshift(parts.pop());
+                continue;
+            }
+            break;
+        }
+        let name = parts.join(' ').replace(/\s+/g, ' ').trim();
+        name = name.replace(/^(?:Đ\s*\/\s*c|Đ\s*\/|Đc|\/c)\s*/, '');
+        out.push({ name, role: normalizeRoleTokens(roleTokens) });
+    }
+    return out;
+}
+
+function normalizeNameKey(s) {
+    return s.toLowerCase()
+        .replace(/vơ/g, 'võ')
+        .replace(/lư thị/g, 'lý thị')
+        .replace(/[^a-zà-ỹ]/g, '');
+}
+
+function nameSimilarity(a, b) {
+    // Tỷ lệ giống nhau kiểu SequenceMatcher (đơn giản hóa bằng khoảng cách sửa đổi)
+    if (a === b) return 1;
+    if (!a.length || !b.length) return 0;
+    const dp = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+    for (let i = 0; i <= a.length; i++) dp[i][0] = i;
+    for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+    for (let i = 1; i <= a.length; i++) {
+        for (let j = 1; j <= b.length; j++) {
+            dp[i][j] = Math.min(
+                dp[i - 1][j] + 1,
+                dp[i][j - 1] + 1,
+                dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+            );
+        }
+    }
+    return 1 - dp[a.length][b.length] / Math.max(a.length, b.length);
+}
+
+function matchNameToRoster(name, roster) {
+    if (!name) return null;
+    const key = normalizeNameKey(name);
+    for (const off of roster) {
+        if (key === normalizeNameKey(off)) return off;
+    }
+    let best = null;
+    for (const off of roster) {
+        if (off.trim().split(/\s+/).length !== name.trim().split(/\s+/).length) continue;
+        const r = nameSimilarity(key, normalizeNameKey(off));
+        if (r >= 0.87 && (!best || r > best.r)) best = { r, off };
+    }
+    if (best) return best.off;
+    const ms = matchOfficersInText(name, roster);
+    return ms.length === 1 ? ms[0] : null;
+}
+
+function filterCol2ToRoster(col2Lines, roster, matched) {
+    const entries = parseOfficerEntries(col2Lines);
+    const kept = [];
+    const used = new Set();
+    for (const { name, role } of entries) {
+        const std = matchNameToRoster(name, roster);
+        if (!std || used.has(std)) continue;
+        if (matched && !matched.includes(std)) continue;
+        used.add(std);
+        kept.push({ name: std, role });
+    }
+    const lines = [];
+    kept.forEach((k, i) => {
+        lines.push(`${i + 1}. Đ/c ${k.name}`);
+        lines.push(k.role);
+    });
+    return { kept, lines };
+}
+
 function parseWeeklyScheduleFromRuns(allRuns, docMetadata, teamKey = currentTeamKey, roster = null) {
     if (!roster) roster = officersByTeam[teamKey] || getTeam(teamKey).defaultOfficers;
     allRuns = fixSplitToHeaders(allRuns);
@@ -1374,11 +1532,15 @@ function parseWeeklyScheduleFromRuns(allRuns, docMetadata, teamKey = currentTeam
             const matchedOfficers = matchOfficersForTeam(col2Str, teamKey, roster);
 
             if (matchedOfficers.length > 0) {
+                const filtered = filterCol2ToRoster(col2Lines, roster, matchedOfficers);
+                const outCol2Lines = filtered.kept.length
+                    ? [toItem.name, ...filtered.lines]
+                    : col2Lines;
                 tvTos.push({
                     toName: toItem.name,
-                    matchedOfficers: matchedOfficers,
+                    matchedOfficers: filtered.kept.length ? filtered.kept.map(k => k.name) : matchedOfficers,
                     col1Lines: col1Lines,
-                    col2Lines: col2Lines,
+                    col2Lines: outCol2Lines,
                     col3Lines: col3Lines,
                     col4Lines: col4Lines,
                     col5Lines: col5Lines,

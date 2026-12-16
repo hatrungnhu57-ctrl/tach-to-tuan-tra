@@ -42,7 +42,7 @@ TEAMS = {
     "CT": {
         "label": "Tổ Châu Thành",
         "short_label": "Tổ CT",
-        "export_tag": "TỔ TPCT",
+        "export_tag": "TỔ CHÂU THÀNH",
         "officers": [
             "Mai Ngọc Hà",
             "Nguyễn Hoàng Tuấn",
@@ -506,6 +506,175 @@ def _merge_officer_fragments(lines):
         out.append(l)
         i += 1
     return out
+
+
+_ENTRY_PREFIX_RE = re.compile(r'^\s*(?:(?:\d+\s*\.\s*)+)?(?:\.\s*)*(?:Đ\s*/\s*c|Đ\s*/|/c|Đc|Đ)?\s*(.*)$', re.I)
+_ENTRY_NUM_RE = re.compile(r'^\s*(?:\d+\s*\.\s*)+', re.I)
+_ENTRY_START_RE = re.compile(r'^\s*(?:(?:\d+\s*\.\s*)+)?(?:\.\s*)*(?:Đ\s*/\s*c|Đ\s*/|/c|Đc)\b', re.I)
+_TO_HEADER_RE = re.compile(r'^T[ổôo]\s*\d*$', re.I)
+_EMBED_ENTRY_RE = re.compile(
+    r'(?<=\S)\s*(?:\.\s*)?\s+(?=(?:\d+\s*\.\s*)+(?:Đ\s*/\s*c|Đ\s*/|/c|Đc)\b)'
+    r'|(?<=[A-Za-zÀ-ỹĐ])\s+\.\s*(?=\d+\s*\.\s*(?:Đ\s*/|/c|Đc))',
+    re.I,
+)
+_DC_TAIL_RE = re.compile(r'(?:Đ\s*/?|Đc)\s*$', re.I)
+
+
+def _join_dc_fragments(lines):
+    """Gộp mảnh 'Đ' + '/c' hoặc 'Đ/c' + '/c' bị PDF cắt rời."""
+    out = []
+    for raw in lines:
+        l = raw.strip()
+        if not l:
+            continue
+        if out and re.search(r'Đ\s*/?\s*$', out[-1]) and re.match(r'^(?:/\s*c|/\s*)', l, re.I):
+            tail = re.sub(r'^(?:/\s*c|/\s*)\s*', '', l, flags=re.I).strip()
+            prev = re.sub(r'(?:Đ\s*/?|Đc)\s*$', '', out[-1]).strip()
+            out[-1] = (prev + ' Đ/c ' + tail).strip()
+            continue
+        if l.lower() == 'c' and out and re.search(r'Đ\s*/?\s*$', out[-1]):
+            out[-1] = out[-1] + 'c'
+            continue
+        out.append(l)
+    return out
+
+
+def _split_embedded_entries(lines):
+    """Tách dòng chứa cán bộ kế tiếp dính liền: '... Tổ trưởng . 2. Đ/c ...'."""
+    seq = []
+    for l in lines:
+        l = l.strip()
+        if not l:
+            continue
+        for p in _EMBED_ENTRY_RE.split(l):
+            p = p.strip()
+            if p:
+                seq.append(p)
+    return seq
+
+
+def _is_role_fragment(p):
+    s = re.sub(r'\s+', '', p.strip().lower())
+    if re.fullmatch(r'(?:t[ổôo]|tô)?(?:trưởn|rưởn|trưởng|rưởng|tưởn|tưởng|viê|viên|v|iên|en|n|g|ng|t)', s):
+        return True
+    return s in ('tổ', 'tô', 'to', 't', 'phó')
+
+
+def _normalize_role(tokens):
+    if not tokens:
+        return 'Tổ viên'
+    joined = re.sub(r'[\s.]+', '', ' '.join(tokens).lower())
+    joined = re.sub(r'^(?:t[ổôo]|tô)', '', joined)
+    if joined.startswith('phó'):
+        return 'Tổ phó'
+    if 'ưở' in joined or joined.startswith(('tr', 'r', 'tư')):
+        return 'Tổ trưởng'
+    return 'Tổ viên'
+
+
+def parse_officer_entries(lines):
+    """Tach cot 2 thanh cac can bo: [(ten, chuc_vu)]."""
+    seq = _split_embedded_entries(_join_dc_fragments(lines))
+    if seq and _TO_HEADER_RE.match(seq[0]):
+        seq = seq[1:]
+    entries = []
+    cur = None
+    for l in seq:
+        if _ENTRY_NUM_RE.match(l) or re.match(r'^\s*(?:\.\s*)*(?:Đ\s*/\s*c|Đ\s*/|/c|Đc)', l, re.I):
+            if cur is not None:
+                entries.append(cur)
+            rest = _ENTRY_NUM_RE.sub('', l, count=1).strip()
+            mp = _ENTRY_PREFIX_RE.match(rest)
+            if mp:
+                rest = mp.group(1).strip()
+            cur = [rest] if rest else []
+            continue
+        if cur is None:
+            cur = []
+        cur.append(l)
+    if cur is not None:
+        entries.append(cur)
+
+    out = []
+    for parts in entries:
+        parts = [p.strip() for p in parts if p.strip()]
+        role_tokens = []
+        while parts:
+            last = parts[-1]
+            if _is_role_fragment(last):
+                role_tokens.insert(0, parts.pop())
+                continue
+            m = re.match(r'^(T[ổôo]\s*)([a-zà-ỹ]+)$', last, re.I)
+            if m and re.search(r'(?i)(viê|biê|iên|rưở|ưở|v|trưởn|viên)', m.group(2)):
+                role_tokens.insert(0, last)
+                parts.pop()
+                continue
+            break
+        name = ' '.join(parts)
+        name = re.sub(r'\s+', ' ', name).strip()
+        name = re.sub(r'^(?:Đ\s*/\s*c|Đ\s*/|Đc|/c)\s*', '', name)
+        out.append((name, _normalize_role(role_tokens)))
+    return out
+
+
+def _name_key(s):
+    s = s.lower()
+    s = s.replace('vơ', 'võ').replace('lư thị', 'lý thị')
+    return re.sub(r'[^a-zà-ỹ]', '', s)
+
+
+def _name_similarity(a, b):
+    if a == b:
+        return 1.0
+    if not a or not b:
+        return 0.0
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        cur = [i] + [0] * len(b)
+        for j, cb in enumerate(b, start=1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (0 if ca == cb else 1))
+        prev = cur
+    return 1 - prev[-1] / max(len(a), len(b))
+
+
+def match_name_to_roster(name, roster):
+    """Doi chieu ten can bo voi danh sach to: tra ve ten chuan neu khop, nguoc lai None."""
+    if not name:
+        return None
+    key = _name_key(name)
+    for off in roster:
+        if key == _name_key(off):
+            return off
+    best = None
+    for off in roster:
+        if len(off.split()) != len(name.split()):
+            continue
+        r = _name_similarity(key, _name_key(off))
+        if r >= 0.87 and (best is None or r > best[0]):
+            best = (r, off)
+    if best:
+        return best[1]
+    ms = match_officers_in_text(name, roster)
+    if len(ms) == 1:
+        return ms[0]
+    return None
+
+
+def filter_col2_to_roster(col2_lines, roster, matched):
+    """Loc cot 2 chi con can bo trong danh sach to, danh so lai va tra ve [ten, chuc_vu]."""
+    entries = parse_officer_entries(col2_lines)
+    kept = []
+    used = set()
+    for name, role in entries:
+        std = match_name_to_roster(name, roster)
+        if std is None or std in used:
+            continue
+        # chi giu can bo da duoc xac nhan thuoc ma ca nay
+        if matched is not None and std not in matched:
+            continue
+        used.add(std)
+        kept.append((std, role))
+    return kept
 
 
 def clean_cell_lines(lines):
@@ -1039,11 +1208,19 @@ def process_schedule(pdf_path, officers=None, output_docx=None, team=None):
                     if re.search(pattern, col2_full, re.IGNORECASE): matched.append(off)
 
             if matched:
+                kept = filter_col2_to_roster(col2_lines, officers, matched)
+                if kept:
+                    filtered_lines = [to_name]
+                    for idx, (name, role) in enumerate(kept, start=1):
+                        filtered_lines.append(f"{idx}. Đ/c {name}")
+                        filtered_lines.append(role)
+                else:
+                    filtered_lines = col2_lines
                 tv_tos.append({
                     'to_name': to_name,
-                    'matched_officers': matched,
+                    'matched_officers': [name for name, _ in kept] if kept else matched,
                     'col1_lines': clean_cell_lines(cols[1]),
-                    'col2_lines': col2_lines,
+                    'col2_lines': filtered_lines,
                     'col3_lines': clean_cell_lines(cols[3]),
                     'col4_lines': clean_cell_lines(cols[4]),
                     'col5_lines': clean_cell_lines(cols[5]),

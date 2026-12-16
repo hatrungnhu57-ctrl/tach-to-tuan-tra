@@ -10,6 +10,7 @@
    - Quét toàn bộ các ca/tổ trong tuần (Thứ 2 đến Chủ Nhật).
    - Tự động nhận diện ca trực khi có từ 1 đến nhiều cán bộ thuộc Tổ đang chọn tham gia (Tổ Trà Vinh hoặc Tổ Châu Thành).
    - Loại bỏ các ca trực của các địa bàn/tổ khác, giúp giảm bớt tài liệu cồng kềnh (từ ~70 trang xuống chỉ còn các ca của Tổ mình).
+   - Cột **Tổ Cảnh sát giao thông** trong mỗi ca chỉ giữ lại đúng cán bộ thuộc danh sách của Tổ đang chọn (đánh số lại 1, 2, 3…), không in lẫn cán bộ của tổ khác trong ca ghép.
 
 2. **Gộp dòng ngày/thứ thông minh:**
    - Cột ngày/tháng được gộp lại (merge cell) cho từng ngày, không lặp lại `Thứ hai`, `Thứ ba` nhiều lần, giúp giao diện bảng trực quan, khoa học.
@@ -50,7 +51,7 @@ python3 split_schedule.py "duong/dan/file.pdf" --team CT
 python3 split_schedule.py "duong/dan/file.pdf" --team ALL
 ```
 - `--team TV`: tách Tổ Trà Vinh (mặc định, tên file `KH TTKS TỔ TPTV-<tuần>.docx`).
-- `--team CT`: tách Tổ Châu Thành (tên file `KH TTKS TỔ TPCT-<tuần>.docx`).
+- `--team CT`: tách Tổ Châu Thành (tên file `KH TTKS TỔ CHÂU THÀNH-<tuần>.docx`).
 - `--team ALL`: tách cả 2 Tổ và xuất 2 file Word riêng trong cùng thư mục.
 - Chạy không kèm tham số sẽ hỏi đường dẫn PDF và chọn Tổ (Enter = Tổ Trà Vinh, nhập `2` = Tổ Châu Thành, nhập `3` = cả 2 Tổ).
 - Trên web app: nút chọn Tổ ở góc trên bên phải có mục **Cả 2 Tổ** — hiển thị **2 Kế hoạch riêng biệt** (bản Tổ Trà Vinh và bản Tổ Châu Thành, mỗi bản có tiêu đề riêng, khi in thì ngắt trang giữa 2 bản, không gộp chung). Nút **Xuất Word cả 2 Tổ (2 file)** tải về cùng lúc 2 file Word riêng; nút **Xuất file Word (.docx)** dùng cho Tổ đang chọn.

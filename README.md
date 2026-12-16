@@ -1,6 +1,6 @@
 # ỨNG DỤNG TÁCH TỔ TUẦN TRA - KẾ HOẠCH TUẦN CSGT (MẪU 03/TT)
 
-Ứng dụng tự động đọc Kế hoạch tuần tra, kiểm soát giao thông tổng thể (File PDF Mẫu số 03/TT của Bộ Công an), tự động quét và lọc ra các ca trực thuộc **Tổ Trà Vinh** (hoặc bất kỳ Tổ nào), tự động gộp dòng ngày/thứ để bảng biểu gọn gàng, rõ ràng, giúp cán bộ chiến sĩ dễ dàng tra cứu và ghi vào **Sổ Nhật ký tuần tra (NKTT)**.
+Ứng dụng tự động đọc Kế hoạch tuần tra, kiểm soát giao thông tổng thể (File PDF Mẫu số 03/TT của Bộ Công an), tự động quét và lọc ra các ca trực thuộc **Tổ Trà Vinh** hoặc **Tổ Châu Thành**, tự động gộp dòng ngày/thứ để bảng biểu gọn gàng, rõ ràng, giúp cán bộ chiến sĩ dễ dàng tra cứu và ghi vào **Sổ Nhật ký tuần tra (NKTT)**.
 
 ---
 
@@ -8,7 +8,7 @@
 
 1. **Tự động lọc ca trực chính xác:**
    - Quét toàn bộ các ca/tổ trong tuần (Thứ 2 đến Chủ Nhật).
-   - Tự động nhận diện ca trực khi có từ 1 đến nhiều cán bộ thuộc Tổ Trà Vinh tham gia.
+   - Tự động nhận diện ca trực khi có từ 1 đến nhiều cán bộ thuộc Tổ đang chọn tham gia (Tổ Trà Vinh hoặc Tổ Châu Thành).
    - Loại bỏ các ca trực của các địa bàn/tổ khác, giúp giảm bớt tài liệu cồng kềnh (từ ~70 trang xuống chỉ còn các ca của Tổ mình).
 
 2. **Gộp dòng ngày/thứ thông minh:**
@@ -41,6 +41,19 @@
 
 ### 🌐 Hoặc mở trực tiếp file `index.html` bằng trình duyệt (Chrome, Edge, Cốc Cốc, Safari):
 - Nhấp đúp vào file **`index.html`** để dùng giao diện web trực quan ngay trên máy mà không cần mạng.
+- Ở góc trên bên phải, bấm nút **Tổ Trà Vinh / Tổ Châu Thành** để chọn Tổ cần tách; nút **Cán bộ** cho phép sửa danh sách cán bộ riêng của từng Tổ (lưu trên máy).
+
+### 🧑‍💻 Chạy bằng dòng lệnh (Python):
+```
+python3 split_schedule.py "duong/dan/file.pdf" --team TV
+python3 split_schedule.py "duong/dan/file.pdf" --team CT
+python3 split_schedule.py "duong/dan/file.pdf" --team ALL
+```
+- `--team TV`: tách Tổ Trà Vinh (mặc định, tên file `KH TTKS TỔ TPTV-<tuần>.docx`).
+- `--team CT`: tách Tổ Châu Thành (tên file `KH TTKS TỔ TPCT-<tuần>.docx`).
+- `--team ALL`: tách cả 2 Tổ và xuất 2 file Word riêng trong cùng thư mục.
+- Chạy không kèm tham số sẽ hỏi đường dẫn PDF và chọn Tổ (Enter = Tổ Trà Vinh, nhập `2` = Tổ Châu Thành, nhập `3` = cả 2 Tổ).
+- Trên web app: nút chọn Tổ ở góc trên bên phải có mục **Cả 2 Tổ** — hiển thị **2 Kế hoạch riêng biệt** (bản Tổ Trà Vinh và bản Tổ Châu Thành, mỗi bản có tiêu đề riêng, khi in thì ngắt trang giữa 2 bản, không gộp chung). Nút **Xuất Word cả 2 Tổ (2 file)** tải về cùng lúc 2 file Word riêng; nút **Xuất file Word (.docx)** dùng cho Tổ đang chọn.
 
 ---
 
@@ -64,18 +77,28 @@ Chỉ với vài thao tác kéo thả file trên trình duyệt:
 
 ---
 
-## 👥 DANH SÁCH 13 CÁN BỘ TỔ TRÀ VINH (MẶC ĐỊNH)
+## 👥 DANH SÁCH CÁN BỘ TỔ TRÀ VINH (MẶC ĐỊNH)
 
-1. Nguyễn Hoàng Tuấn (Thiếu tá)
-2. Đường Thanh Truyền (Thiếu tá)
-3. Thạch Sô Ran Thi (Trung tá)
-4. Võ Hoàng Tuấn (Trung tá)
-5. Nguyễn Thị Ửng (Trung tá)
-6. Lý Thị Hồng Lài (Trung tá)
-7. Lý Trường Giang (Thiếu tá)
-8. Nguyễn Vũ Cường (Thiếu tá)
-9. Nguyễn Văn Nhiệm (Đại uý)
-10. Phạm Lê Duy (Đại uý)
-11. Lê Hà Phương (Đại uý)
-12. Võ Văn Việt (Đại uý)
-13. Hà Trung Nhu (Thượng uý)
+1. Võ Hoàng Tuấn (Trung tá)
+2. Nguyễn Thị Ửng (Trung tá)
+3. Lý Thị Hồng Lài (Trung tá)
+4. Lý Trường Giang (Thiếu tá)
+5. Nguyễn Vũ Cường (Thiếu tá)
+6. Nguyễn Văn Nhiệm (Đại uý)
+7. Phạm Lê Duy (Đại uý)
+8. Lê Hà Phương (Đại uý)
+9. Võ Văn Việt (Đại uý)
+10. Hà Trung Nhu (Thượng uý)
+11. La Thanh Tâm (từ Tổ Duyên Hải)
+12. Nguyễn Văn Tân (từ Tổ Càng Long)
+13. Huỳnh Tuấn Kiệt (từ Tổ Cầu Kè)
+
+---
+
+## 👥 DANH SÁCH CÁN BỘ TỔ CHÂU THÀNH (MẶC ĐỊNH)
+
+1. Mai Ngọc Hà
+2. Nguyễn Hoàng Tuấn (từ Tổ Trà Vinh)
+3. Võ Công Sơn
+4. Huỳnh Văn Trung
+5. Phạm Thanh Bình (Đội phó, phụ trách Tổ Trà Cú và Tổ Châu Thành)

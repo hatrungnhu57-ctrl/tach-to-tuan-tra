@@ -1,8 +1,50 @@
+// Danh sách các tổ được tách ca
+// - label: tên tổ hiển thị trên giao diện
+// - shortLabel: tên ngắn hiển thị trên nút
+// - code: mã tổ trong tên file Word xuất ra
+// - storageKey: khóa localStorage lưu danh sách cán bộ
+const TEAMS = {
+    TV: {
+        key: "TV",
+        label: "Tổ Trà Vinh",
+        shortLabel: "Tổ TV",
+        code: "TPTV",
+        storageKey: "tv_officers",
+        defaultOfficers: [
+            "Võ Hoàng Tuấn",
+            "Nguyễn Thị Ửng",
+            "Lý Thị Hồng Lài",
+            "Lý Trường Giang",
+            "Nguyễn Vũ Cường",
+            "Nguyễn Văn Nhiệm",
+            "Phạm Lê Duy",
+            "Lê Hà Phương",
+            "Võ Văn Việt",
+            "Hà Trung Nhu",
+            "La Thanh Tâm",
+            "Nguyễn Văn Tân",
+            "Huỳnh Tuấn Kiệt"
+        ]
+    },
+    CT: {
+        key: "CT",
+        label: "Tổ Châu Thành",
+        shortLabel: "Tổ CT",
+        code: "TPCT",
+        storageKey: "ct_officers",
+        defaultOfficers: [
+            "Mai Ngọc Hà",
+            "Nguyễn Hoàng Tuấn",
+            "Võ Công Sơn",
+            "Huỳnh Văn Trung",
+            "Phạm Thanh Bình"
+        ]
+    }
+};
+let currentTeamKey = "TV";
+
 // Default 13 Officers of To Tra Vinh
 const DEFAULT_OFFICERS = [
-    "Nguyễn Hoàng Tuấn",
-    "Đường Thanh Truyền",
-    "Thạch Sô Ran Thi",
     "Võ Hoàng Tuấn",
     "Nguyễn Thị Ửng",
     "Lý Thị Hồng Lài",
@@ -12,29 +54,52 @@ const DEFAULT_OFFICERS = [
     "Phạm Lê Duy",
     "Lê Hà Phương",
     "Võ Văn Việt",
-    "Hà Trung Nhu"
+    "Hà Trung Nhu",
+    "La Thanh Tâm",
+    "Nguyễn Văn Tân",
+    "Huỳnh Tuấn Kiệt"
 ];
 
+function getTeam(teamKey = currentTeamKey) {
+    return TEAMS[teamKey] || TEAMS.TV;
+}
+
 // Cập nhật nhân sự: đ/c Trần Minh Thắng chuyển công tác -> thay bằng đ/c Lý Trường Giang
-function loadOfficersList() {
+function loadOfficersList(teamKey = currentTeamKey) {
+    const team = getTeam(teamKey);
     let saved = [];
     try {
-        saved = JSON.parse(localStorage.getItem('tv_officers') || '[]');
+        saved = JSON.parse(localStorage.getItem(team.storageKey) || '[]');
     } catch (e) {
         saved = [];
     }
-    if (!Array.isArray(saved) || saved.length === 0) return [...DEFAULT_OFFICERS];
+    if (!Array.isArray(saved) || saved.length === 0) return [...team.defaultOfficers];
 
-    const idx = saved.indexOf("Trần Minh Thắng");
-    if (idx !== -1) {
-        saved[idx] = "Lý Trường Giang";
-        localStorage.setItem('tv_officers', JSON.stringify(saved));
+    if (teamKey === "TV") {
+        const idx = saved.indexOf("Trần Minh Thắng");
+        if (idx !== -1) {
+            saved[idx] = "Lý Trường Giang";
+            localStorage.setItem(team.storageKey, JSON.stringify(saved));
+        }
+        // Cập nhật nhân sự Tổ TV trong danh sách đã lưu trên máy
+        const removedFromTV = ["Nguyễn Hoàng Tuấn", "Đường Thanh Truyền", "Thạch Sô Ran Thi"];
+        const addedToTV = ["La Thanh Tâm", "Nguyễn Văn Tân", "Huỳnh Tuấn Kiệt"];
+        let changed = false;
+        removedFromTV.forEach(name => {
+            const idx = saved.indexOf(name);
+            if (idx !== -1) { saved.splice(idx, 1); changed = true; }
+        });
+        addedToTV.forEach(name => {
+            if (!saved.includes(name)) { saved.push(name); changed = true; }
+        });
+        if (changed) localStorage.setItem(team.storageKey, JSON.stringify(saved));
     }
     return saved;
 }
 
 // Initialize State
-let officersList = loadOfficersList();
+let officersByTeam = { TV: loadOfficersList("TV"), CT: loadOfficersList("CT") };
+let officersList = officersByTeam[currentTeamKey];
 let currentPdfFile = null;
 let parsedSchedule = [];
 let currentDocMetadata = null;
@@ -51,7 +116,6 @@ const progressText = document.getElementById('progress-text');
 const progressPct = document.getElementById('progress-pct');
 const progressIndicator = document.getElementById('progress-indicator');
 const resultSection = document.getElementById('result-section');
-const scheduleTableBody = document.getElementById('schedule-table-body');
 const statTotalShiftsBadge = document.getElementById('stat-total-shifts-badge');
 const statDaysBadge = document.getElementById('stat-days-badge');
 const btnExportDocx = document.getElementById('btn-export-docx');
@@ -106,18 +170,18 @@ function getWeekNumberFromDoc(docMetadata, allRuns) {
     return getWeekNumber(new Date());
 }
 
-function getExportFileName() {
+function getExportFileName(teamKey = currentTeamKey) {
     const weekNum = (currentDocMetadata && currentDocMetadata.weekNum)
         ? currentDocMetadata.weekNum
         : getWeekNumberFromDoc(currentDocMetadata, window._lastAllRuns || []);
-    return `KH TTKS TỔ TPTV-${weekNum}`;
+    return `KH TTKS TỔ ${getTeam(teamKey).code}-${weekNum}`;
 }
 
 // Print Handler (Cleans browser header/footer & Sets default file name)
 if (btnPrintPdf) {
     btnPrintPdf.addEventListener('click', () => {
         const origTitle = document.title;
-        document.title = getExportFileName();
+        document.title = currentTeamKey === 'ALL' ? `KH TTKS TỔ TPTV+TPCT-${getWeekNumberFromDoc(currentDocMetadata, window._lastAllRuns || [])}` : getExportFileName();
         window.print();
         setTimeout(() => {
             document.title = origTitle;
@@ -125,8 +189,17 @@ if (btnPrintPdf) {
     });
 }
 
+function persistOfficers() {
+    officersByTeam[currentTeamKey] = officersList;
+    localStorage.setItem(getTeam().storageKey, JSON.stringify(officersList));
+}
+
 function renderPersonnelModal() {
     officerCountBadge.innerText = officersList.length;
+    const modalTeamLabel = document.getElementById('modal-team-label');
+    if (modalTeamLabel) modalTeamLabel.innerText = getTeam().label;
+    const resetBtn = document.getElementById('btn-reset-default-officers');
+    if (resetBtn) resetBtn.innerText = `Khôi phục ${getTeam().defaultOfficers.length} đ/c mặc định`;
     personnelTableBody.innerHTML = '';
     officersList.forEach((name, idx) => {
         const tr = document.createElement('tr');
@@ -147,7 +220,7 @@ function renderPersonnelModal() {
 
 window.removeOfficer = function(idx) {
     officersList.splice(idx, 1);
-    localStorage.setItem('tv_officers', JSON.stringify(officersList));
+    persistOfficers();
     renderPersonnelModal();
 };
 
@@ -161,7 +234,7 @@ btnCloseModal.addEventListener('click', () => {
 });
 
 btnSavePersonnel.addEventListener('click', () => {
-    localStorage.setItem('tv_officers', JSON.stringify(officersList));
+    persistOfficers();
     modalPersonnel.classList.add('hidden');
     if (parsedSchedule.length > 0) {
         renderScheduleTable();
@@ -172,7 +245,7 @@ btnAddOfficer.addEventListener('click', () => {
     const val = inputNewOfficer.value.trim();
     if (val && !officersList.includes(val)) {
         officersList.push(val);
-        localStorage.setItem('tv_officers', JSON.stringify(officersList));
+        persistOfficers();
         inputNewOfficer.value = '';
         renderPersonnelModal();
     }
@@ -185,12 +258,96 @@ inputNewOfficer.addEventListener('keydown', (e) => {
 });
 
 btnResetDefaultOfficers.addEventListener('click', () => {
-    if (confirm("Khôi phục lại danh sách 13 cán bộ mặc định của Tổ Trà Vinh?")) {
-        officersList = [...DEFAULT_OFFICERS];
-        localStorage.setItem('tv_officers', JSON.stringify(officersList));
+    const team = getTeam();
+    if (confirm(`Khôi phục lại danh sách ${team.defaultOfficers.length} cán bộ mặc định của ${team.label}?`)) {
+        officersList = [...team.defaultOfficers];
+        persistOfficers();
         renderPersonnelModal();
     }
 });
+
+function updateTeamLabels() {
+    const team = getTeam();
+    const isAllTeams = currentTeamKey === 'ALL';
+    const setText = (id, text) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = text;
+    };
+    const isAll = currentTeamKey === 'ALL';
+    setText('btn-process-text', isAll ? 'Bắt đầu tách ca Cả 2 Tổ' : `Bắt đầu tách ca ${team.label}`);
+    setText('upload-team-hint', isAllTeams ? 'cả 2 Tổ' : team.label);
+    setText('header-team-name', isAllTeams ? 'cả 2 Tổ' : team.label);
+    setText('officer-team-label', isAllTeams ? 'cả 2 Tổ' : team.shortLabel);
+    setText('officer-count-badge', isAllTeams ? (officersByTeam.TV.length + officersByTeam.CT.length) : officersList.length);
+    const statBadge = document.getElementById('stat-total-shifts-badge');
+    if (statBadge) {
+        const m = statBadge.innerText.match(/^Đã tách (\d+) ca/);
+        statBadge.innerText = m ? `Đã tách ${m[1]} ca ${isAllTeams ? 'cả 2 Tổ' : team.label}` : `Đã tách 0 ca ${isAllTeams ? 'cả 2 Tổ' : team.label}`;
+    }
+    const btnOpenPersonnel = document.getElementById('btn-open-personnel');
+    if (btnOpenPersonnel) btnOpenPersonnel.classList.toggle('hidden', isAllTeams);
+    document.querySelectorAll('.team-switch-btn').forEach(btn => {
+        const active = btn.dataset.team === currentTeamKey;
+        btn.classList.toggle('bg-white', active);
+        btn.classList.toggle('text-red-900', active);
+        btn.classList.toggle('shadow', active);
+        btn.classList.toggle('bg-white/10', !active);
+        btn.classList.toggle('text-white', !active);
+    });
+}
+
+// Chế độ "cả 2 Tổ": tách lần lượt từng Tổ rồi gộp để xem/xuất cả 2 file
+function parseAllTeamsSchedule() {
+    const all = {};
+    Object.keys(TEAMS).forEach(k => {
+        all[k] = parseWeeklyScheduleFromRuns(window._lastAllRuns, currentDocMetadata, k, officersByTeam[k] || TEAMS[k].defaultOfficers);
+    });
+    return all;
+}
+
+function renderAllTeamsView() {
+    if (!window._lastAllRuns || !currentDocMetadata) return;
+    window._allTeamsSchedule = parseAllTeamsSchedule();
+    const wrapper = document.getElementById('documents-wrapper');
+    const template = getDocSectionTemplate();
+    wrapper.innerHTML = '';
+    let tvCount = 0, ctCount = 0;
+    Object.keys(TEAMS).forEach(k => {
+        const schedule = window._allTeamsSchedule[k] || [];
+        const section = template.cloneNode(true);
+        section.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+        const count = fillDocumentSection(section, schedule, TEAMS[k].label);
+        if (k === 'TV') tvCount = count; else ctCount = count;
+        wrapper.appendChild(section);
+    });
+    statTotalShiftsBadge.innerText = `Đã tách ${tvCount} ca Tổ Trà Vinh + ${ctCount} ca Tổ Châu Thành`;
+    statDaysBadge.innerText = `Đủ 7 ngày từ Thứ Hai đến Chủ Nhật`;
+}
+
+function switchTeam(teamKey) {
+    if (teamKey !== 'ALL' && !TEAMS[teamKey]) return;
+    if (teamKey === currentTeamKey) return;
+    if (currentTeamKey !== 'ALL') persistOfficers();
+    currentTeamKey = teamKey;
+    officersList = officersByTeam[currentTeamKey] || officersByTeam.TV;
+    updateTeamLabels();
+    renderPersonnelModal();
+    document.getElementById('btn-export-docx').classList.toggle('hidden', teamKey === 'ALL');
+    if (window._lastAllRuns && currentDocMetadata) {
+        if (teamKey === 'ALL') renderAllTeamsView();
+        else {
+            parsedSchedule = parseWeeklyScheduleFromRuns(window._lastAllRuns, currentDocMetadata);
+            renderScheduleTable();
+        }
+    }
+}
+
+document.querySelectorAll('.team-switch-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchTeam(btn.dataset.team || 'ALL'));
+});
+
+// Trạng thái nút / nhãn ban đầu theo Tổ đang chọn
+updateTeamLabels();
 
 function handleSelectedFile(file) {
     if (!file) return;
@@ -309,14 +466,18 @@ btnProcess.addEventListener('click', async () => {
             allRuns.push(...items);
         }
 
-        progressText.innerText = "Đang trích xuất thông tin Kế hoạch và tách ca Tổ Trà Vinh...";
+        progressText.innerText = `Đang trích xuất thông tin Kế hoạch và tách ca ${getTeam().label}...`;
         progressBar.style.width = `85%`;
         progressPct.innerText = `85%`;
 
         window._lastAllRuns = allRuns;
         currentDocMetadata = extractDocMetadata(allRuns);
         currentDocMetadata.weekNum = getWeekNumberFromDoc(currentDocMetadata, allRuns);
-        parsedSchedule = parseWeeklyScheduleFromRuns(allRuns, currentDocMetadata);
+        if (currentTeamKey === 'ALL') {
+            parsedSchedule = []; // sẽ render trong setTimeout sau khi renderAllTeamsView
+        } else {
+            parsedSchedule = parseWeeklyScheduleFromRuns(allRuns, currentDocMetadata);
+        }
 
         progressBar.style.width = `100%`;
         progressPct.innerText = `100%`;
@@ -328,7 +489,8 @@ btnProcess.addEventListener('click', async () => {
             resultSection.classList.remove('hidden');
             statusLabel.innerText = "Đã tách xong";
             btnProcess.disabled = false;
-            renderScheduleTable();
+            if (currentTeamKey === 'ALL') renderAllTeamsView();
+            else renderScheduleTable();
         }, 300);
 
     } catch (err) {
@@ -1002,7 +1164,48 @@ function fixSplitToHeaders(runs) {
     return out;
 }
 
-function parseWeeklyScheduleFromRuns(allRuns, docMetadata) {
+function makeOfficerRegex(off) {
+    const words = off.trim().split(/\s+/);
+    let pat = '(?:(?<!\\p{L})|(?<=Đ\\/c))' + words.map(w => escapeRegExp(w)).join('\\s*') + '(?!\\p{L})';
+    if (off.includes("Võ Hoàng Tuấn")) {
+        pat = '(?:(?<!\\p{L})|(?<=Đ\\/c))\\s*(?:Võ|Vơ)\\s*Hoàng\\s*Tuấn(?!\\p{L})';
+    }
+    return new RegExp(pat, 'iu');
+}
+
+function matchOfficersInText(text, roster) {
+    return roster.filter(off => makeOfficerRegex(off).test(text));
+}
+
+// Tên trùng giữa nhiều tổ chỉ được tính cho tổ hiện tại
+// khi tổ đó không có cán bộ riêng nào khác trong ca và tổ kia cũng không có cán bộ riêng trong ca.
+function matchOfficersForTeam(text, teamKey, roster) {
+    const otherRoster = Object.keys(TEAMS)
+        .filter(k => k !== teamKey)
+        .flatMap(k => officersByTeam[k] || TEAMS[k].defaultOfficers);
+
+    const otherSet = new Set(otherRoster);
+    const teamSet = new Set(roster);
+    const teamOnly = roster.filter(o => !otherSet.has(o));
+    const shared = roster.filter(o => otherSet.has(o));
+    const otherOnly = otherRoster.filter(o => !teamSet.has(o));
+
+    const matchedTeamOnly = matchOfficersInText(text, teamOnly);
+    const matchedShared = matchOfficersInText(text, shared);
+    const matchedOtherOnly = matchOfficersInText(text, otherOnly);
+
+    if (matchedTeamOnly.length > 0) {
+        const included = new Set([...matchedTeamOnly, ...matchedShared]);
+        return roster.filter(o => included.has(o));
+    }
+    if (matchedShared.length > 0 && matchedOtherOnly.length === 0) {
+        return roster.filter(o => matchedShared.includes(o));
+    }
+    return [];
+}
+
+function parseWeeklyScheduleFromRuns(allRuns, docMetadata, teamKey = currentTeamKey, roster = null) {
+    if (!roster) roster = officersByTeam[teamKey] || getTeam(teamKey).defaultOfficers;
     allRuns = fixSplitToHeaders(allRuns);
     const DAY_TARGETS = [
         { name: "Thứ hai", aliases: ["thứ hai", "thứ 2"] },
@@ -1168,17 +1371,7 @@ function parseWeeklyScheduleFromRuns(allRuns, docMetadata) {
             const col6Lines = groupRunsToLines(colRuns[6]);
 
             const col2Str = col2Lines.join(' ');
-            const matchedOfficers = [];
-
-            officersList.forEach(off => {
-                const words = off.trim().split(/\s+/);
-                const pattern = new RegExp('(?:(?<!\\p{L})|(?<=Đ\\/c))' + words.map(w => escapeRegExp(w)).join('\\s*') + '(?!\\p{L})', 'iu');
-                const isVoHoangTuan = off.includes("Võ Hoàng Tuấn") && /(?:(?<!\p{L})|(?<=Đ\/c))(?:Võ|Vơ)\s*Hoàng\s*Tuấn(?!\p{L})/iu.test(col2Str);
-
-                if (pattern.test(col2Str) || isVoHoangTuan) {
-                    matchedOfficers.push(off);
-                }
-            });
+            const matchedOfficers = matchOfficersForTeam(col2Str, teamKey, roster);
 
             if (matchedOfficers.length > 0) {
                 tvTos.push({
@@ -1246,11 +1439,21 @@ function renderHtmlWithSuperscripts(text) {
     return escaped.replace(/(Km\s+\d+|\d+)(\+\d+)/gi, '$1<sup class="font-bold text-[10px]">$2</sup>');
 }
 
-function renderScheduleTable() {
-    let totalShifts = 0;
-    scheduleTableBody.innerHTML = '';
+let docSectionTemplate = null;
+function getDocSectionTemplate() {
+    if (!docSectionTemplate) {
+        const existing = document.querySelector('.doc-document');
+        if (existing) docSectionTemplate = existing.cloneNode(true);
+    }
+    return docSectionTemplate;
+}
 
-    parsedSchedule.forEach(day => {
+function fillDocumentSection(section, schedule, teamLabel) {
+    const tbody = section.querySelector('.schedule-table-body');
+    tbody.innerHTML = '';
+    let totalShifts = 0;
+
+    schedule.forEach(day => {
         if (!day.tvTos || day.tvTos.length === 0) return;
 
         totalShifts += day.tvTos.length;
@@ -1313,29 +1516,47 @@ function renderScheduleTable() {
                 </td>
             `;
 
-            scheduleTableBody.appendChild(tr);
+            tbody.appendChild(tr);
         });
     });
 
-    statTotalShiftsBadge.innerText = `Đã tách ${totalShifts} ca Tổ Trà Vinh`;
-    statDaysBadge.innerText = `Đủ 7 ngày từ Thứ Hai đến Chủ Nhật`;
+    const setIn = (cls, text) => {
+        const el = section.querySelector('.' + cls);
+        if (el) el.innerText = text;
+    };
+    const bannerWrap = section.querySelector('.doc-team-banner');
+    if (bannerWrap) bannerWrap.classList.toggle('hidden', !teamLabel);
+    const banner = section.querySelector('.doc-team-banner-text');
+    if (banner && teamLabel) banner.innerText = `Kế hoạch ${teamLabel}`;
 
     if (currentDocMetadata) {
-        const elAgencyDept = document.getElementById('doc-agency-dept');
-        if (elAgencyDept && currentDocMetadata.agencyDept) elAgencyDept.innerText = currentDocMetadata.agencyDept;
-
-        const elAgencyTeam = document.getElementById('doc-agency-team');
-        if (elAgencyTeam && currentDocMetadata.agencyTeam) elAgencyTeam.innerText = currentDocMetadata.agencyTeam;
-
-        const elHeaderDate = document.getElementById('doc-header-date');
-        if (elHeaderDate && currentDocMetadata.headerDate) elHeaderDate.innerText = currentDocMetadata.headerDate;
-
-        const elTitle = document.getElementById('doc-title');
-        if (elTitle && currentDocMetadata.title) elTitle.innerText = currentDocMetadata.title;
-
-        const elDateRange = document.getElementById('doc-date-range');
-        if (elDateRange && currentDocMetadata.dateRange) elDateRange.innerText = currentDocMetadata.dateRange;
+        if (currentDocMetadata.agencyDept) setIn('doc-agency-dept', currentDocMetadata.agencyDept);
+        if (currentDocMetadata.agencyTeam) setIn('doc-agency-team', currentDocMetadata.agencyTeam);
+        if (currentDocMetadata.headerDate) setIn('doc-header-date', currentDocMetadata.headerDate);
+        if (currentDocMetadata.title) setIn('doc-title', currentDocMetadata.title);
+        if (currentDocMetadata.dateRange) setIn('doc-date-range', currentDocMetadata.dateRange);
     }
+
+    return totalShifts;
+}
+
+function renderScheduleTable() {
+    if (currentTeamKey === 'ALL') {
+        renderAllTeamsView();
+        return;
+    }
+    const wrapper = document.getElementById('documents-wrapper');
+    let section = wrapper.querySelector('.doc-document');
+    if (wrapper.querySelectorAll('.doc-document').length !== 1) {
+        const template = getDocSectionTemplate();
+        wrapper.innerHTML = '';
+        section = template.cloneNode(true);
+        section.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+        wrapper.appendChild(section);
+    }
+    const totalShifts = fillDocumentSection(section, parsedSchedule, null);
+    statTotalShiftsBadge.innerText = `Đã tách ${totalShifts} ca ${getTeam().label}`;
+    statDaysBadge.innerText = `Đủ 7 ngày từ Thứ Hai đến Chủ Nhật`;
 }
 
 function isHeaderLine(l) {
@@ -1459,8 +1680,8 @@ function makeTcPr(widthDxa, vMerge = null, gridSpan = null, shading = null, vAli
 }
 
 // Export Word Document (.docx)
-btnExportDocx.addEventListener('click', async () => {
-    if (!parsedSchedule || parsedSchedule.length === 0) {
+async function exportDocxFile(schedule, teamKey) {
+    if (!schedule || schedule.length === 0) {
         alert("Vui lòng tải lên và xử lý file PDF trước khi xuất Word!");
         return;
     }
@@ -1565,7 +1786,7 @@ btnExportDocx.addEventListener('click', async () => {
         tableRowsXml += `</w:tr>`;
 
         // Body Rows
-        parsedSchedule.forEach(day => {
+        schedule.forEach(day => {
             if (!day.tvTos || day.tvTos.length === 0) return;
 
             day.tvTos.forEach((s, idx) => {
@@ -1685,20 +1906,45 @@ btnExportDocx.addEventListener('click', async () => {
 
         const blob = await zip.generateAsync({ type: 'blob' });
         const url = URL.createObjectURL(blob);
-        const exportFileName = getExportFileName();
+        const exportFileName = getExportFileName(teamKey);
         const a = document.createElement('a');
         a.href = url;
         a.download = `${exportFileName}.docx`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
 
     } catch (err) {
         console.error(err);
         alert("Lỗi khi tạo file Word: " + err.message);
     }
-});
+}
+
+btnExportDocx.addEventListener('click', () => exportDocxFile(parsedSchedule, currentTeamKey));
+
+const btnExportAllDocx = document.getElementById('btn-export-all-docx');
+if (btnExportAllDocx) {
+    btnExportAllDocx.addEventListener('click', async () => {
+        if (!window._lastAllRuns || !currentDocMetadata) {
+            alert("Vui lòng tải lên và xử lý file PDF trước khi xuất Word!");
+            return;
+        }
+        btnExportAllDocx.disabled = true;
+        try {
+            const teamKeys = Object.keys(TEAMS);
+            for (let i = 0; i < teamKeys.length; i++) {
+                const key = teamKeys[i];
+                const schedule = parseWeeklyScheduleFromRuns(window._lastAllRuns, currentDocMetadata, key, officersByTeam[key] || TEAMS[key].defaultOfficers);
+                await exportDocxFile(schedule, key);
+                // Giãn cách giữa 2 file để trình duyệt không chặn tải xuống
+                if (i < teamKeys.length - 1) await new Promise(r => setTimeout(r, 400));
+            }
+        } finally {
+            btnExportAllDocx.disabled = false;
+        }
+    });
+}
 
 function escapeXml(unsafe) {
     if (!unsafe) return '';

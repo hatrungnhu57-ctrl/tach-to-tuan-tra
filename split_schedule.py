@@ -14,9 +14,6 @@ import zipfile
 import datetime
 
 DEFAULT_OFFICERS = [
-    "Nguyễn Hoàng Tuấn",
-    "Đường Thanh Truyền",
-    "Thạch Sô Ran Thi",
     "Võ Hoàng Tuấn",
     "Nguyễn Thị Ửng",
     "Lý Thị Hồng Lài",
@@ -26,8 +23,89 @@ DEFAULT_OFFICERS = [
     "Phạm Lê Duy",
     "Lê Hà Phương",
     "Võ Văn Việt",
-    "Hà Trung Nhu"
+    "Hà Trung Nhu",
+    "La Thanh Tâm",
+    "Nguyễn Văn Tân",
+    "Huỳnh Tuấn Kiệt"
 ]
+
+# Danh sách các tổ được tách ca.
+# - officers: cán bộ thuộc tổ
+# - export_tag: mã tổ trong tên file Word xuất ra
+TEAMS = {
+    "TV": {
+        "label": "Tổ Trà Vinh",
+        "short_label": "Tổ TV",
+        "export_tag": "TỔ TPTV",
+        "officers": DEFAULT_OFFICERS,
+    },
+    "CT": {
+        "label": "Tổ Châu Thành",
+        "short_label": "Tổ CT",
+        "export_tag": "TỔ TPCT",
+        "officers": [
+            "Mai Ngọc Hà",
+            "Nguyễn Hoàng Tuấn",
+            "Võ Công Sơn",
+            "Huỳnh Văn Trung",
+            "Phạm Thanh Bình",
+        ],
+    },
+}
+DEFAULT_TEAM = "TV"
+
+
+def normalize_team_key(value):
+    if not value:
+        return None
+    v = str(value).strip().upper()
+    aliases = {
+        "TV": "TV", "TRA VINH": "TV", "TRÀ VINH": "TV", "TRAVINH": "TV",
+        "CT": "CT", "CHAU THANH": "CT", "CHÂU THÀNH": "CT", "CHAUTHANH": "CT",
+        "ALL": "ALL", "BOTH": "ALL", "CA 2": "ALL", "CẢ 2": "ALL", "CA2": "ALL",
+    }
+    return aliases.get(v)
+
+
+def _officer_regex(off):
+    words = off.split()
+    pattern = r'(?:(?<!\w)|(?<=Đ/c))\s*' + r'\s*'.join(re.escape(w) for w in words) + r'(?!\w)'
+    if off == "Võ Hoàng Tuấn":
+        pattern = r'(?:(?<!\w)|(?<=Đ/c))\s*(?:Võ|Vơ)\s*Hoàng\s*Tuấn(?!\w)'
+    return pattern
+
+
+def match_officers_in_text(text, roster):
+    return [off for off in roster if re.search(_officer_regex(off), text, re.IGNORECASE)]
+
+
+def match_officers_for_team(text, team_key):
+    """Tim can bo thuoc to `team_key` co trong noi dung cot 2.
+    Neu mot ten nam o nhieu to (vd: Nguyen Hoang Tuan): ten trung chi duoc tinh cho to `team_key`
+    khi to do khong co can bo rieng nao khac trong ca va to kia cung khong co can bo rieng trong ca."""
+    team_roster = TEAMS[team_key]["officers"]
+    other_roster = []
+    for k, v in TEAMS.items():
+        if k != team_key:
+            other_roster.extend(v["officers"])
+
+    team_set = set(team_roster)
+    other_set = set(other_roster)
+    team_only = [o for o in team_roster if o not in other_set]
+    shared = [o for o in team_roster if o in other_set]
+    other_only = [o for o in other_roster if o not in team_set]
+
+    matched_team_only = match_officers_in_text(text, team_only)
+    matched_shared = match_officers_in_text(text, shared)
+    matched_other_only = match_officers_in_text(text, other_only)
+
+    if matched_team_only:
+        included = set(matched_team_only) | set(matched_shared)
+        return [o for o in team_roster if o in included]
+    if matched_shared and not matched_other_only:
+        return [o for o in team_roster if o in set(matched_shared)]
+    return []
+
 
 DAYS_INFO = [
     ("Thứ hai", "28/9/2026"),
@@ -636,9 +714,10 @@ def get_week_number_from_doc(doc_meta, elements):
 
     return get_week_number(datetime.date.today())
 
-def get_export_file_name(doc_meta, elements):
+def get_export_file_name(doc_meta, elements, team_key=DEFAULT_TEAM):
     week_num = get_week_number_from_doc(doc_meta, elements)
-    return f"KH TTKS TỔ TPTV-{week_num}"
+    team = TEAMS.get(team_key, TEAMS[DEFAULT_TEAM])
+    return f"KH TTKS {team['export_tag']}-{week_num}"
 
 def fix_split_to_headers(elements):
     """Một số PDF cắt chữ "Tổ <số>" thành nhiều mảnh (vd: 'T' + 'ổ 11', 'Tổ' + '1' + '2').
@@ -810,8 +889,18 @@ def format_date_vietnamese(d):
     if not d: return ""
     return f"{d.day:02d}/{d.month:02d}/{d.year}"
 
-def process_schedule(pdf_path, officers=None, output_docx=None):
-    if officers is None: officers = DEFAULT_OFFICERS
+def process_schedule(pdf_path, officers=None, output_docx=None, team=None):
+    team_key = normalize_team_key(team) if team else DEFAULT_TEAM
+    if team_key is None:
+        raise ValueError(f"Khong nhan dien duoc to: {team}")
+    if team_key == "ALL":
+        # Tach ca cho tat ca cac to, moi to xuat mot file Word rieng
+        results = {}
+        for k in TEAMS:
+            results[k] = process_schedule(pdf_path, officers=None, output_docx=None, team=k)
+        return results
+    team_info = TEAMS[team_key]
+    if officers is None: officers = team_info['officers']
 
     print(f"[*] Đang đọc và bóc tách file PDF: {pdf_path}...")
     elements = parse_pdf_elements(pdf_path)
@@ -938,13 +1027,16 @@ def process_schedule(pdf_path, officers=None, output_docx=None):
 
             col2_lines = clean_cell_lines(cols[2])
             col2_full = ' '.join(col2_lines)
-            matched = []
-            for off in officers:
-                words = off.split()
-                pattern = r'(?:(?<!\w)|(?<=Đ/c))\s*' + r'\s*'.join(re.escape(w) for w in words) + r'(?!\w)'
-                if off == "Võ Hoàng Tuấn":
-                    pattern = r'(?:(?<!\w)|(?<=Đ/c))\s*(?:Võ|Vơ)\s*Hoàng\s*Tuấn(?!\w)'
-                if re.search(pattern, col2_full, re.IGNORECASE): matched.append(off)
+            if officers is team_info['officers']:
+                matched = match_officers_for_team(col2_full, team_key)
+            else:
+                matched = []
+                for off in officers:
+                    words = off.split()
+                    pattern = r'(?:(?<!\w)|(?<=Đ/c))\s*' + r'\s*'.join(re.escape(w) for w in words) + r'(?!\w)'
+                    if off == "Võ Hoàng Tuấn":
+                        pattern = r'(?:(?<!\w)|(?<=Đ/c))\s*(?:Võ|Vơ)\s*Hoàng\s*Tuấn(?!\w)'
+                    if re.search(pattern, col2_full, re.IGNORECASE): matched.append(off)
 
             if matched:
                 tv_tos.append({
@@ -978,9 +1070,9 @@ def process_schedule(pdf_path, officers=None, output_docx=None):
         parsed_days.append({'day': d_name, 'date': d_date, 'tv_tos': tv_tos})
 
     total_shifts = sum(len(d['tv_tos']) for d in parsed_days)
-    print(f"[+] Đã tách thành công {total_shifts} ca thuộc Tổ Trà Vinh qua 7 ngày!")
+    print(f"[+] Đã tách thành công {total_shifts} ca thuộc {team_info['label']} qua 7 ngày!")
 
-    export_name = get_export_file_name(doc_meta, elements)
+    export_name = get_export_file_name(doc_meta, elements, team_key)
     if output_docx is None and pdf_path:
         dir_name = os.path.dirname(pdf_path) or "."
         candidate = os.path.join(dir_name, f"{export_name}.docx")
@@ -1293,22 +1385,44 @@ def export_docx(parsed_days, output_path, doc_meta=None):
         z.writestr('word/styles.xml', styles_xml.encode('utf-8'))
         z.writestr('word/fontTable.xml', font_table_xml.encode('utf-8'))
 
+def ask_team_interactive():
+    print("Chọn Tổ cần tách ca:")
+    print("  1. Tổ Trà Vinh (mặc định)")
+    print("  2. Tổ Châu Thành")
+    print("  3. Cả 2 Tổ (xuất 2 file Word riêng)")
+    choice = input("Nhập 1, 2 hoặc 3 (Enter = 1): ").strip()
+    if choice == "2":
+        return "CT"
+    if choice == "3":
+        return "ALL"
+    return "TV"
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         pdf_file = sys.argv[1]
         out_docx = None
-        if len(sys.argv) > 2:
-            if sys.argv[2] == "--output-docx" and len(sys.argv) > 3:
-                out_docx = sys.argv[3]
-            elif sys.argv[2] != "--output-docx":
-                out_docx = sys.argv[2]
-        process_schedule(pdf_file, output_docx=out_docx)
+        team = None
+        args = sys.argv[2:]
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a == "--output-docx" and i + 1 < len(args):
+                out_docx = args[i + 1]; i += 2; continue
+            if a in ("--team", "-t", "--to") and i + 1 < len(args):
+                team = args[i + 1]; i += 2; continue
+            if a.startswith("--team="):
+                team = a.split("=", 1)[1]; i += 1; continue
+            out_docx = a
+            i += 1
+        process_schedule(pdf_file, output_docx=out_docx, team=team or DEFAULT_TEAM)
     else:
         # Prompt user interactively
         print("=== PHẦN MỀM TÁCH TỔ TUẦN TRA CSGT (OFFLINE) ===")
         pdf_path = input("Kéo thả hoặc nhập đường dẫn file PDF Kế hoạch tuần: ").strip().strip("'\"")
         if pdf_path and os.path.exists(pdf_path):
-            process_schedule(pdf_path, output_docx=None)
+            team_key = ask_team_interactive()
+            process_schedule(pdf_path, output_docx=None, team=team_key)
             input("\nNhấn Enter để kết thúc...")
         else:
             print("Không tìm thấy file PDF. Vui lòng kiểm tra lại đường dẫn!")

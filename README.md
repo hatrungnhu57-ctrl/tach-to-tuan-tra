@@ -10,7 +10,7 @@
    - Quét toàn bộ các ca/tổ trong tuần (Thứ 2 đến Chủ Nhật).
    - Tự động nhận diện ca trực khi có từ 1 đến nhiều cán bộ thuộc Tổ đang chọn tham gia (Tổ Trà Vinh hoặc Tổ Châu Thành).
    - Loại bỏ các ca trực của các địa bàn/tổ khác, giúp giảm bớt tài liệu cồng kềnh (từ ~70 trang xuống chỉ còn các ca của Tổ mình).
-   - Cột **Tổ Cảnh sát giao thông** trong mỗi ca chỉ giữ lại đúng cán bộ thuộc danh sách của Tổ đang chọn (đánh số lại 1, 2, 3…), không in lẫn cán bộ của tổ khác trong ca ghép.
+   - Cột **Tổ Cảnh sát giao thông** trong mỗi ca giữ đủ toàn bộ cán bộ có trong ca (kể cả cán bộ ngoài danh sách Tổ), tên và chức vụ bị PDF cắt vỡ được ghép lại cho đúng, đánh số lại 1, 2, 3…; ca được chọn để đưa vào kế hoạch khi có cán bộ thuộc danh sách Tổ đang chọn tham gia.
 
 2. **Gộp dòng ngày/thứ thông minh:**
    - Cột ngày/tháng được gộp lại (merge cell) cho từng ngày, không lặp lại `Thứ hai`, `Thứ ba` nhiều lần, giúp giao diện bảng trực quan, khoa học.

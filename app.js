@@ -1204,12 +1204,15 @@ function matchOfficersForTeam(text, teamKey, roster) {
     return [];
 }
 
-// Lọc cột 2 ("Tổ Cảnh sát giao thông") chỉ còn cán bộ thuộc danh sách tổ, đánh số lại 1, 2, ...
-const ENTRY_PREFIX_RE = /^\s*(?:(?:\d+\s*\.\s*)+)?(?:\.\s*)*(?:Đ\s*\/\s*c|Đ\s*\/|\/c|Đc|Đ)?\s*(.*)$/i;
-const ENTRY_NUM_RE = /^\s*(?:\d+\s*\.\s*)+/;
+// Tách cột 2 ("Tổ Cảnh sát giao thông") thành từng cán bộ, giữ đủ mọi người trong ca
+// (kể cả ngoài danh sách tổ), làm sạch tên/chức vụ bị PDF cắt vỡ và đánh số lại 1, 2, ...
+const ENTRY_PREFIX_RE = /^\s*(?:\.\s*)*(?:(?:\d+\s*\.\s*)+)?(?:\.\s*)*(?:Đ\s*\/\s*c|Đ\s*\/|\/c|Đc|Đ)?\s*(.*)$/i;
+const ENTRY_NUM_RE = /^\s*(?:\.\s*)*(?:\d+\s*\.\s*)+/;
+const ENTRY_START_RE = /^\s*(?:\.\s*)*(?:\d+\s*\.\s*)*(?:\.\s*)*(?:Đ\s*\/\s*c|Đ\s*\/|\/c|Đc)\b/i;
 const TO_HEADER_RE = /^T[ổôo]\s*\d*$/i;
 const EMBED_ENTRY_RE = /(?<=\S)\s*(?:\.\s*)?\s+(?=(?:\d+\s*\.\s*)+(?:Đ\s*\/\s*c|Đ\s*\/|\/c|Đc)\b)|(?<=[A-Za-zÀ-ỹĐ])\s+\.\s*(?=\d+\s*\.\s*(?:Đ\s*\/|\/c|Đc))/i;
 const DC_CONT_RE = /^(?:\/\s*c|\/\s*)/i;
+const ROLE_TEXT_RE = /(?:(?:^|\s)T\s*[ổôo]\s*)?(?:t\s*r\s*ư\s*ở\s*n\s*g?|r\s*ư\s*ở\s*n\s*g?|v\s*i\s*ê\s*n?|p\s*h\s*ó)\s*\.?\s*$/i;
 
 function joinDcFragments(lines) {
     const out = [];
@@ -1218,6 +1221,12 @@ function joinDcFragments(lines) {
         if (!l) continue;
         if (out.length && /Đ\s*\/?\s*$/.test(out[out.length - 1]) && DC_CONT_RE.test(l)) {
             const tail = l.replace(DC_CONT_RE, '').trim();
+            const prev = out[out.length - 1].replace(/(?:Đ\s*\/?|Đc)\s*$/, '').trim();
+            out[out.length - 1] = (prev + ' Đ/c ' + tail).trim();
+            continue;
+        }
+        if (out.length && /Đ\s*\/?\s*$/.test(out[out.length - 1]) && /^c(?:\s|$)/i.test(l)) {
+            const tail = l.slice(1).trim();
             const prev = out[out.length - 1].replace(/(?:Đ\s*\/?|Đc)\s*$/, '').trim();
             out[out.length - 1] = (prev + ' Đ/c ' + tail).trim();
             continue;
@@ -1231,6 +1240,24 @@ function joinDcFragments(lines) {
     return out;
 }
 
+// Sửa số thứ tự bị lặp/dính dấu: '1. 1. Đ/c ...' -> '1. Đ/c ...', '. 2. Đ/c ...' -> '2. Đ/c ...'
+function fixEntryNumbers(lines) {
+    const out = [];
+    for (const raw of lines) {
+        let l = (raw || '').trim();
+        if (!l) continue;
+        l = l.replace(/^\.\s*(?=\d+\s*\.)/, '');
+        while (true) {
+            const m = l.match(/^(\d+)\s*\.\s*(?:\.\s*)*(?=\d+\s*\.)/);
+            if (!m) break;
+            l = l.slice(m[0].length);
+        }
+        l = l.replace(/^(\d+)\s*\.\s*\.\s*/, '$1. ');
+        out.push(l);
+    }
+    return out;
+}
+
 function splitEmbeddedEntries(lines) {
     const seq = [];
     for (const l of lines) {
@@ -1239,7 +1266,7 @@ function splitEmbeddedEntries(lines) {
             if (p && p.trim()) seq.push(p.trim());
         }
     }
-    return seq;
+    return fixEntryNumbers(seq);
 }
 
 function isRoleFragment(p) {
@@ -1248,24 +1275,83 @@ function isRoleFragment(p) {
     return ['tổ', 'tô', 'to', 't', 'phó'].includes(s);
 }
 
-function normalizeRoleTokens(tokens) {
-    if (!tokens || tokens.length === 0) return 'Tổ viên';
-    let joined = tokens.join(' ').toLowerCase().replace(/[\s.]+/g, '');
-    joined = joined.replace(/^(?:t[ổôo]|tô)/, '');
-    if (joined.startsWith('phó')) return 'Tổ phó';
-    if (joined.includes('ưở') || /^(?:tr|r|tư)/.test(joined)) return 'Tổ trưởng';
+function roleFromText(txt) {
+    let s = (txt || '').toLowerCase().replace(/[\s.]+/g, '');
+    s = s.replace(/^(?:t[ổôo]|tô)/, '');
+    if (s.startsWith('phó')) return 'Tổ phó';
+    if (s.includes('ưở') || /^(?:tr|r)/.test(s)) return 'Tổ trưởng';
     return 'Tổ viên';
 }
 
+// Ghép các mảnh tên: mảnh bắt đầu bằng chữ in hoa/dấu là từ mới, còn lại là phần bị cắt giữa từ
+function isUpperLetter(ch) {
+    return /\p{L}/u.test(ch) && ch !== ch.toLowerCase();
+}
+
+function isLowerLetter(ch) {
+    return /\p{L}/u.test(ch) && ch === ch.toLowerCase();
+}
+
+function isCombiningMark(ch) {
+    const c = ch.codePointAt(0);
+    return c >= 0x0300 && c <= 0x036f;
+}
+
+function smartJoinName(parts) {
+    let out = '';
+    for (const p0 of parts) {
+        const p = (p0 || '').trim();
+        if (!p) continue;
+        if (!out) { out = p; continue; }
+        const ch = String.fromCodePoint(p.codePointAt(0));
+        if (isUpperLetter(ch) || isCombiningMark(ch)) out += ' ' + p;
+        else out += p;
+    }
+    return out;
+}
+
+// Nối chữ bị PDF cắt vỡ bằng khoảng trắng: 'V ăn Việt' -> 'Văn Việt', 'Ph ương' -> 'Phương'
+function deglueWords(s) {
+    let out = '';
+    for (let i = 0; i < s.length; ) {
+        const ch = String.fromCodePoint(s.codePointAt(i));
+        if (ch === ' ' && i + 1 < s.length) {
+            const next = String.fromCodePoint(s.codePointAt(i + 1));
+            if (isCombiningMark(next) || isLowerLetter(next)) { i += 1; continue; }
+        }
+        out += ch;
+        i += ch.length;
+    }
+    return out;
+}
+
+function cleanName(s) {
+    s = (s || '').trim().replace(/\s+/g, ' ');
+    s = s.replace(/^(?:Đ\s*\/\s*c|Đ\s*\/|Đc|\/c|c)\s+/i, '');
+    // Bỏ khoảng trắng chèn giữa từ do PDF cắt vỡ: 'V ăn Việt' -> 'Văn Việt', 'C ường' -> 'Cường'
+    let out = '';
+    for (let i = 0; i < s.length; ) {
+        const ch = String.fromCodePoint(s.codePointAt(i));
+        if (ch === ' ' && i + ch.length < s.length) {
+            const next = String.fromCodePoint(s.codePointAt(i + 1));
+            if (isCombiningMark(next) || isLowerLetter(next)) { i += 1; continue; }
+        }
+        out += ch;
+        i += ch.length;
+    }
+    return out.replace(/\s+/g, ' ').replace(/^[ .]+|[ .]+$/g, '');
+}
+
 function parseOfficerEntries(lines) {
-    let seq = splitEmbeddedEntries(joinDcFragments(lines));
+    let seq = splitEmbeddedEntries(joinDcFragments(fixEntryNumbers(lines)));
     if (seq.length && TO_HEADER_RE.test(seq[0])) seq = seq.slice(1);
     const entries = [];
     let cur = null;
     for (const l of seq) {
-        if (ENTRY_NUM_RE.test(l) || /^\s*(?:\.\s*)*(?:Đ\s*\/\s*c|Đ\s*\/|\/c|Đc)/i.test(l)) {
+        if (ENTRY_START_RE.test(l) || ENTRY_NUM_RE.test(l)) {
             if (cur !== null) entries.push(cur);
             let rest = l.replace(ENTRY_NUM_RE, '').trim();
+            if (rest.startsWith('.')) rest = rest.replace(/^[. ]+/, '').trim();
             const mp = rest.match(ENTRY_PREFIX_RE);
             if (mp) rest = (mp[1] || '').trim();
             cur = rest ? [rest] : [];
@@ -1279,36 +1365,48 @@ function parseOfficerEntries(lines) {
     const out = [];
     for (let parts of entries) {
         parts = parts.map(p => (p || '').trim()).filter(Boolean);
+        if (!parts.length) continue;
+        let full = smartJoinName(parts);
         const roleTokens = [];
-        while (parts.length) {
-            const last = parts[parts.length - 1];
-            if (isRoleFragment(last)) {
-                roleTokens.unshift(parts.pop());
-                continue;
-            }
-            const m = last.match(/^(T[ổôo]\s*)([a-zà-ỹ]+)$/i);
-            if (m && /(viê|biê|iên|rưở|ưở|v|trưởn|viên)/i.test(m[2])) {
-                roleTokens.unshift(parts.pop());
+        while (true) {
+            const m = full.match(ROLE_TEXT_RE);
+            if (!m) break;
+            roleTokens.unshift(m[0]);
+            full = full.slice(0, m.index).trim();
+        }
+        while (full) {
+            const words = full.split(' ');
+            if (words.length > 1 && isRoleFragment(words[words.length - 1])) {
+                roleTokens.unshift(words.pop());
+                full = words.join(' ').trim();
                 continue;
             }
             break;
         }
-        let name = parts.join(' ').replace(/\s+/g, ' ').trim();
-        name = name.replace(/^(?:Đ\s*\/\s*c|Đ\s*\/|Đc|\/c)\s*/, '');
-        out.push({ name, role: normalizeRoleTokens(roleTokens) });
+        const role = roleTokens.length ? roleFromText(roleTokens[0]) : 'Tổ viên';
+        const name = cleanName(full);
+        if (!name || /^[\d.]+$/.test(name)) continue;
+        out.push({ name, role });
     }
     return out;
 }
 
 function normalizeNameKey(s) {
-    return s.toLowerCase()
+    return (s || '').toLowerCase()
         .replace(/vơ/g, 'võ')
         .replace(/lư thị/g, 'lý thị')
         .replace(/[^a-zà-ỹ]/g, '');
 }
 
+function normalizeNameKeyAscii(s) {
+    return normalizeNameKey(s)
+        .normalize('NFD')
+        .replace(/đ/g, 'd')
+        .replace(/[̀-ͯ]/g, '')
+        .replace(/[^a-z]/g, '');
+}
+
 function nameSimilarity(a, b) {
-    // Tỷ lệ giống nhau kiểu SequenceMatcher (đơn giản hóa bằng khoảng cách sửa đổi)
     if (a === b) return 1;
     if (!a.length || !b.length) return 0;
     const dp = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
@@ -1329,8 +1427,9 @@ function nameSimilarity(a, b) {
 function matchNameToRoster(name, roster) {
     if (!name) return null;
     const key = normalizeNameKey(name);
+    const akey = normalizeNameKeyAscii(name);
     for (const off of roster) {
-        if (key === normalizeNameKey(off)) return off;
+        if (key === normalizeNameKey(off) || (akey.length >= 8 && akey === normalizeNameKeyAscii(off))) return off;
     }
     let best = null;
     for (const off of roster) {
@@ -1339,27 +1438,41 @@ function matchNameToRoster(name, roster) {
         if (r >= 0.87 && (!best || r > best.r)) best = { r, off };
     }
     if (best) return best.off;
+    for (const off of roster) {
+        const ok = normalizeNameKey(off);
+        if (ok.length - key.length <= 2 && key.length >= 8 && ok.startsWith(key)) return off;
+    }
     const ms = matchOfficersInText(name, roster);
     return ms.length === 1 ? ms[0] : null;
 }
 
-function filterCol2ToRoster(col2Lines, roster, matched) {
+// Đánh số lại toàn bộ cán bộ trong ca (kể cả ngoài danh sách tổ)
+function renderCol2Entries(col2Lines, roster, toName) {
     const entries = parseOfficerEntries(col2Lines);
-    const kept = [];
-    const used = new Set();
-    for (const { name, role } of entries) {
-        const std = matchNameToRoster(name, roster);
-        if (!std || used.has(std)) continue;
-        if (matched && !matched.includes(std)) continue;
-        used.add(std);
-        kept.push({ name: std, role });
+    const known = [...roster];
+    for (const k of Object.keys(TEAMS)) {
+        for (const o of (officersByTeam[k] || TEAMS[k].defaultOfficers || TEAMS[k].officers || [])) {
+            if (!known.includes(o)) known.push(o);
+        }
     }
-    const lines = [];
+    const kept = [];
+    const seen = new Set();
+    for (const { name, role } of entries) {
+        if (!name) continue;
+        const std = matchNameToRoster(name, known);
+        const final = std || name;
+        const key = normalizeNameKey(final);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        kept.push({ name: final, role });
+    }
+    if (!kept.length) return null;
+    const lines = [toName];
     kept.forEach((k, i) => {
         lines.push(`${i + 1}. Đ/c ${k.name}`);
         lines.push(k.role);
     });
-    return { kept, lines };
+    return { lines, names: kept.map(k => k.name) };
 }
 
 function parseWeeklyScheduleFromRuns(allRuns, docMetadata, teamKey = currentTeamKey, roster = null) {
@@ -1528,17 +1641,15 @@ function parseWeeklyScheduleFromRuns(allRuns, docMetadata, teamKey = currentTeam
             const col5Lines = groupRunsToLines(colRuns[5]);
             const col6Lines = groupRunsToLines(colRuns[6]);
 
-            const col2Str = col2Lines.join(' ');
+            const col2Str = deglueWords(col2Lines.join(' '));
             const matchedOfficers = matchOfficersForTeam(col2Str, teamKey, roster);
 
             if (matchedOfficers.length > 0) {
-                const filtered = filterCol2ToRoster(col2Lines, roster, matchedOfficers);
-                const outCol2Lines = filtered.kept.length
-                    ? [toItem.name, ...filtered.lines]
-                    : col2Lines;
+                const rendered = renderCol2Entries(col2Lines, roster, toItem.name);
+                const outCol2Lines = rendered ? rendered.lines : col2Lines;
                 tvTos.push({
                     toName: toItem.name,
-                    matchedOfficers: filtered.kept.length ? filtered.kept.map(k => k.name) : matchedOfficers,
+                    matchedOfficers: matchedOfficers,
                     col1Lines: col1Lines,
                     col2Lines: outCol2Lines,
                     col3Lines: col3Lines,

@@ -2568,8 +2568,10 @@ function formatVerificationReport(report) {
 function renderVerificationPanel(report, prefix = '') {
     const panel = document.getElementById('check-verification');
     if (!panel) return;
+    panel.querySelectorAll(`[data-verif-team="${report.team}"]`).forEach(el => el.remove());
     const wrap = document.createElement('div');
     wrap.className = 'mb-2';
+    wrap.dataset.verifTeam = report.team || '';
     const title = document.createElement('div');
     title.className = report.ok ? 'text-sm font-bold text-emerald-800' : 'text-sm font-bold text-red-800';
     title.innerText = (prefix ? prefix + ': ' : '') + (report.ok
@@ -2937,7 +2939,6 @@ async function exportDocxFile(schedule, teamKey) {
             const verifyRuns = window._lastAllRuns || [];
             if (verifyRuns.length && typeof verifyExportedDocxXml === 'function') {
                 verifyReport = verifyExportedDocxXml(documentXml, verifyRuns, md, teamKey, officersByTeam[teamKey] || getTeam(teamKey).defaultOfficers);
-                clearVerificationPanel();
                 showCheckPanel();
                 renderVerificationPanel(verifyReport, `Tổ ${getTeam(teamKey).label}`);
                 window._lastVerificationByTeam = window._lastVerificationByTeam || {};
@@ -2945,8 +2946,7 @@ async function exportDocxFile(schedule, teamKey) {
             }
         } catch (vErr) {
             console.error('Lỗi tự kiểm tra file Word:', vErr);
-            verifyReport = { ok: false, teamLabel: getTeam(teamKey).label, shiftsChecked: 0, shiftsExpected: 0, totalIssues: 1, fields: {}, missing: [], extra: [], duplicates: [], sharedShifts: [], metaIssues: ['Không chạy được bộ tự kiểm tra: ' + vErr.message], classificationWarnings: [] };
-            clearVerificationPanel();
+            verifyReport = { ok: false, team: teamKey, teamLabel: getTeam(teamKey).label, shiftsChecked: 0, shiftsExpected: 0, totalIssues: 1, fields: {}, missing: [], extra: [], duplicates: [], sharedShifts: [], metaIssues: ['Không chạy được bộ tự kiểm tra: ' + vErr.message], classificationWarnings: [] };
             showCheckPanel();
             renderVerificationPanel(verifyReport, `Tổ ${getTeam(teamKey).label}`);
         }

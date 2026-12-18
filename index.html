@@ -130,7 +130,7 @@
                 </div>
                 <div>
                     <h1 class="text-lg font-bold tracking-tight">PHẦN MỀM TÁCH TỔ TUẦN TRA CSGT</h1>
-                    <p class="text-xs text-red-100/80">Tự động tách ca <span id="header-team-name">Tổ Trà Vinh</span> từ Kế hoạch tuần tổng thể (Mẫu số 03/TT - Bộ Công an)</p>
+                    <p class="text-xs text-red-100/80">Tự động tách ca <span id="header-team-name">Tổ Trà Vinh</span> từ Kế hoạch tuần tổng thể (Mẫu số 03/74 - Bộ Công an)</p>
                 </div>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
@@ -164,7 +164,7 @@
                             Nhấp hoặc Kéo thả file PDF Kế hoạch tuần vào đây
                         </p>
                         <p class="text-xs text-slate-500" id="upload-detail-text">
-                            Hỗ trợ file PDF Kế hoạch tuần tra, kiểm soát công tác tuần (Mẫu số 03/TT của Bộ Công an) — đang tách ca <span id="upload-team-hint">Tổ Trà Vinh</span>
+                            Hỗ trợ file PDF Kế hoạch tuần tra, kiểm soát công tác tuần (Mẫu số 03/74 của Bộ Công an) — đang tách ca <span id="upload-team-hint">Tổ Trà Vinh</span>
                         </p>
                     </label>
                 </div>
@@ -223,6 +223,12 @@
                 </div>
             </div>
 
+            <!-- Cảnh báo phân loại ca + kết quả tự kiểm tra file Word với KH tổng -->
+            <div id="check-panel" class="hidden bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-2 no-print">
+                <div id="check-classification"></div>
+                <div id="check-verification"></div>
+            </div>
+
             <!-- Full Document Container: Exactly replicates the Master Official Document in Times New Roman -->
             <div id="documents-wrapper" class="space-y-6">
             <section class="doc-document">
@@ -231,17 +237,17 @@
             </div>
             <div class="doc-container bg-white rounded-2xl shadow-md border border-slate-300 p-6 sm:p-10 font-times text-black leading-normal">
 
-                <!-- Mẫu số 03/TT -->
+                <!-- Mẫu số biểu mẫu (lấy động từ KH tổng) -->
                 <div class="text-right text-[12px] leading-tight mb-3">
-                    <p class="font-bold text-[13px]">Mẫu số 03/TT</p>
-                    <p class="italic text-[11px] text-slate-700">(Kèm theo Thông tư số 14/2025/TT-BCA ngày 28/02/2025 của Bộ trưởng Bộ Công an)</p>
+                    <p class="font-bold text-[13px] doc-form-code"></p>
+                    <p class="italic text-[11px] text-slate-700 doc-form-note"></p>
                 </div>
 
                 <!-- Header: Left Unit, Right Republic -->
                 <div class="grid grid-cols-2 gap-4 text-center items-start border-b border-black pb-2 mb-4">
                     <div>
-                        <p class="text-[13px] tracking-wide doc-agency-dept">PHÒNG CẢNH SÁT GIAO THÔNG</p>
-                        <p class="font-bold text-[13px] uppercase tracking-wide doc-agency-team">ĐỘI CẢNH SÁT GIAO THÔNG ĐƯỜNG BỘ</p>
+                        <p class="text-[13px] tracking-wide doc-agency-dept"></p>
+                        <p class="font-bold text-[13px] uppercase tracking-wide doc-agency-team"></p>
                     </div>
                     <div>
                         <p class="font-bold text-[13px] uppercase tracking-wide">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</p>
@@ -252,9 +258,11 @@
 
                 <!-- Title -->
                 <div class="text-center my-4 space-y-0.5">
-                    <h2 class="font-bold text-[18px] uppercase tracking-wide doc-title">KẾ HOẠCH CÔNG TÁC TUẦN</h2>
+                    <h2 class="font-bold text-[18px] uppercase tracking-wide doc-title"></h2>
                     <p class="italic font-bold text-[14px] text-slate-900 doc-date-range"></p>
                 </div>
+
+                <div class="doc-intro text-[13px] leading-normal mb-2"></div>
 
                 <!-- Table 6 Columns (With full borders) -->
                 <div class="overflow-x-auto my-4">
@@ -280,6 +288,8 @@
                     </table>
                 </div>
 
+                <div class="doc-after-table text-[13px] leading-normal space-y-2"></div>
+
             </div>
             </section>
             </div>
@@ -298,7 +308,7 @@
                     </div>
                     <div>
                         <h3 class="text-base font-bold text-slate-800">Danh sách Cán bộ <span id="modal-team-label">Tổ Trà Vinh</span></h3>
-                        <p class="text-xs text-slate-500">Các ca có tên cán bộ trong danh sách sẽ được lọc ra</p>
+                        <p class="text-xs text-slate-500">Ca được phân loại theo Tổ trưởng (người dẫn ca); đổi danh sách để xác định ca điều động/phối hợp</p>
                     </div>
                 </div>
                 <button id="btn-close-modal" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100">
@@ -348,6 +358,6 @@
     </footer>
 
     <!-- App Logic (Cache-busted) -->
-    <script src="app.js?v=11.2"></script>
+    <script src="app.js?v=11.3"></script>
 </body>
 </html>

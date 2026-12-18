@@ -1,26 +1,32 @@
-# ỨNG DỤNG TÁCH TỔ TUẦN TRA - KẾ HOẠCH TUẦN CSGT (MẪU 03/TT)
+# ỨNG DỤNG TÁCH TỔ TUẦN TRA - KẾ HOẠCH TUẦN CSGT (MẪU SỐ 03/74)
 
-Ứng dụng tự động đọc Kế hoạch tuần tra, kiểm soát giao thông tổng thể (File PDF Mẫu số 03/TT của Bộ Công an), tự động quét và lọc ra các ca trực thuộc **Tổ Trà Vinh** hoặc **Tổ Châu Thành**, tự động gộp dòng ngày/thứ để bảng biểu gọn gàng, rõ ràng, giúp cán bộ chiến sĩ dễ dàng tra cứu và ghi vào **Sổ Nhật ký tuần tra (NKTT)**.
+Ứng dụng tự động đọc Kế hoạch tuần tra, kiểm soát giao thông tổng thể (File PDF Mẫu số 03/74 của Bộ Công an), tự động quét và tách các ca trực thuộc **Tổ Trà Vinh** hoặc **Tổ Châu Thành** theo Tổ trưởng (người dẫn ca), tự động gộp dòng ngày/thứ để bảng biểu gọn gàng, rõ ràng, giúp cán bộ chiến sĩ dễ dàng tra cứu và ghi vào **Sổ Nhật ký tuần tra (NKTT)**.
 
 ---
 
 ## 🌟 TÍNH NĂNG NỔI BẬT
 
-1. **Tự động lọc ca trực chính xác:**
+1. **Tự động phân loại ca theo Tổ trưởng:**
    - Quét toàn bộ các ca/tổ trong tuần (Thứ 2 đến Chủ Nhật).
-   - Tự động nhận diện ca trực khi có từ 1 đến nhiều cán bộ thuộc Tổ đang chọn tham gia (Tổ Trà Vinh hoặc Tổ Châu Thành).
-   - Loại bỏ các ca trực của các địa bàn/tổ khác, giúp giảm bớt tài liệu cồng kềnh (từ ~70 trang xuống chỉ còn các ca của Tổ mình).
-   - Cột **Tổ Cảnh sát giao thông** trong mỗi ca giữ đủ toàn bộ cán bộ có trong ca (kể cả cán bộ ngoài danh sách Tổ), tên và chức vụ bị PDF cắt vỡ được ghép lại cho đúng, đánh số lại 1, 2, 3…; ca được chọn để đưa vào kế hoạch khi có cán bộ thuộc danh sách Tổ đang chọn tham gia.
+   - Ca được phân về tổ mà **Tổ trưởng (người dẫn ca)** thuộc danh sách tổ đó (Tổ Trà Vinh hoặc Tổ Châu Thành); không còn lọc theo tên bất kỳ cán bộ nào có mặt trong ca.
+   - Ca có Tổ trưởng không thuộc danh sách tổ nhưng có cán bộ trong tổ tham gia thì **tạm giữ** và cảnh báo cần xác nhận điều động; ca do Tổ trưởng tổ khác dẫn có cán bộ tổ mình đi kèm thì không đưa vào kế hoạch và cảnh báo kiểm tra điều động; ca xuất hiện ở nhiều tổ vẫn giữ nguyên (không cắt bớt) kèm cảnh báo.
+   - Cột **Tổ Cảnh sát giao thông** trong mỗi ca giữ đủ toàn bộ cán bộ có trong ca (kể cả cán bộ ngoài danh sách Tổ), tên và chức vụ bị PDF cắt vỡ được ghép lại cho đúng, đánh số lại 1, 2, 3…
+   - Bộ đọc PDF dùng toán tử vẽ chữ (operator list) của PDF.js, giữ nguyên văn số mét sau dấu `+` dưới dạng chỉ số trên (ví dụ Km `82`⁺⁷⁰⁰), không thay thế bằng mẫu/tuần trước.
 
 2. **Gộp dòng ngày/thứ thông minh:**
    - Cột ngày/tháng được gộp lại (merge cell) cho từng ngày, không lặp lại `Thứ hai`, `Thứ ba` nhiều lần, giúp giao diện bảng trực quan, khoa học.
 
-3. **Xuất file Word (.docx) chuẩn Mẫu số 03/TT:**
-   - Tạo file Word hoàn chỉnh gồm: Quốc hiệu, Tiêu ngữ, Tên cơ quan, Căn cứ pháp lý, Bảng 6 cột chuẩn quy định, Mục 2 (Nhiệm vụ khác), Nơi nhận và Chữ ký Lãnh đạo Đội / Phòng.
-   - Khổ giấy ngang A4, phông chữ Times New Roman chuẩn in ấn.
+3. **Xuất file Word (.docx) đúng thể thức, lấy động từ KH tổng:**
+   - Mã biểu mẫu (`Mẫu số 03/74`), ghi chú Thông tư, tên cơ quan/đội, ngày ban hành, tiêu đề, khoảng thời gian, căn cứ (mục 1), mục 2, chữ ký Lãnh đạo Phòng / Đội trưởng và Nơi nhận đều được trích từ chính file PDF gốc (không dùng nội dung mẫu cứng).
+   - Bảng 6 cột chuẩn quy định, khổ giấy ngang A4, phông chữ Times New Roman chuẩn in ấn.
    - **Tên cán bộ in đậm**, **chức danh in thường**, **biển số xe in đậm**, **lý trình Km hiển thị dạng chỉ số trên**.
 
-4. **Chạy trực tiếp 100% Offline hoặc Trình duyệt Web:**
+4. **Tự kiểm tra sau khi xuất Word (đối chiếu trực tiếp file thực tế với KH tổng):**
+   - Phần mềm đọc lại `word/document.xml` của file `.docx` vừa tạo, đối chiếu từng ca với PDF gốc ở 8 trường: Ngày/tháng, Thành phần CBCS, Lực lượng phối hợp, Thời gian, Tuyến/địa bàn/lý trình, Hình thức TTKS, Nhiệm vụ/chuyên đề, Phương tiện/thiết bị kỹ thuật; đồng thời kiểm tra ca thiếu/thừa/trùng, ca xuất hiện ở nhiều tổ, thể thức văn bản và số mét chỉ số trên.
+   - Nếu còn bất kỳ sai lệch nào, phần mềm cảnh báo rõ và **không báo thành công hoàn toàn**; chỉ báo khớp khi tất cả 8 trường và thể thức đều khớp.
+   - Giao diện hiển thị cảnh báo phân loại ca (ca tạm giữ / điều động / nhiều tổ) để người dùng xác nhận trước khi dùng chính thức.
+
+5. **Chạy trực tiếp 100% Offline hoặc Trình duyệt Web:**
    - Không gửi dữ liệu lên máy chủ ngoài, an toàn và bảo mật tuyệt đối cho tài liệu ngành.
    - Hỗ trợ cả **Windows**, **macOS**, và **Điện thoại di động**.
 
@@ -53,6 +59,7 @@ python3 split_schedule.py "duong/dan/file.pdf" --team ALL
 - `--team TV`: tách Tổ Trà Vinh (mặc định, tên file `KH TTKS TỔ TPTV-<tuần>.docx`).
 - `--team CT`: tách Tổ Châu Thành (tên file `KH TTKS TỔ CHÂU THÀNH-<tuần>.docx`).
 - `--team ALL`: tách cả 2 Tổ và xuất 2 file Word riêng trong cùng thư mục.
+- Sau khi xuất Word, chương trình tự đối chiếu file thực tế với KH tổng và in báo cáo `[OK]` (khớp đủ 8 trường) hoặc `[!] ... còn sai lệch` (kèm danh sách lỗi cần xử lý).
 - Chạy không kèm tham số sẽ hỏi đường dẫn PDF và chọn Tổ (Enter = Tổ Trà Vinh, nhập `2` = Tổ Châu Thành, nhập `3` = cả 2 Tổ).
 - Trên web app: nút chọn Tổ ở góc trên bên phải có mục **Cả 2 Tổ** — hiển thị **2 Kế hoạch riêng biệt** (bản Tổ Trà Vinh và bản Tổ Châu Thành, mỗi bản có tiêu đề riêng, khi in thì ngắt trang giữa 2 bản, không gộp chung). Nút **Xuất Word cả 2 Tổ (2 file)** tải về cùng lúc 2 file Word riêng; nút **Xuất file Word (.docx)** dùng cho Tổ đang chọn.
 

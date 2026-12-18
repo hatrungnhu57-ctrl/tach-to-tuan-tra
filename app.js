@@ -322,6 +322,12 @@ function renderAllTeamsView() {
     });
     statTotalShiftsBadge.innerText = `Đã tách ${tvCount} ca Tổ Trà Vinh + ${ctCount} ca Tổ Châu Thành`;
     statDaysBadge.innerText = `Đủ 7 ngày từ Thứ Hai đến Chủ Nhật`;
+    clearVerificationPanel();
+    const clsPanel = document.getElementById('check-classification');
+    if (clsPanel) clsPanel.innerHTML = '';
+    const box = document.getElementById('check-panel');
+    if (box) box.classList.add('hidden');
+    renderAllClassificationPanel();
 }
 
 function switchTeam(teamKey) {
@@ -406,6 +412,98 @@ if (dropZone) {
     });
 }
 
+
+function extractPageItemsFromOperatorList(opList, pageNum, OPS) {
+    const items = [];
+    let fontSize = 0;
+    let tm = [1, 0, 0, 1, 0, 0];
+    let charSpace = 0;
+    const stateStack = [];
+
+    const fnArr = opList.fnArray;
+    const argArr = opList.argsArray;
+    for (let i = 0; i < fnArr.length; i++) {
+        const fn = fnArr[i];
+        const args = argArr[i];
+        if (fn === OPS.save) {
+            stateStack.push({ charSpace });
+        } else if (fn === OPS.restore) {
+            const st = stateStack.pop();
+            if (st) charSpace = st.charSpace;
+        } else if (fn === OPS.setFont) {
+            fontSize = args[1];
+        } else if (fn === OPS.setTextMatrix) {
+            tm = args;
+        } else if (fn === OPS.setCharSpacing) {
+            charSpace = args[0];
+        } else if (fn === OPS.showText) {
+            const seq = args[0];
+            let text = '';
+            let totalW = 0;
+            let nGlyphs = 0;
+            for (let k = 0; k < seq.length; k++) {
+                const el = seq[k];
+                if (el && typeof el === 'object') {
+                    text += (el.unicode != null ? el.unicode : '');
+                    totalW += (el.width || 0) * fontSize / 1000;
+                    nGlyphs += 1;
+                } else if (typeof el === 'number') {
+                    totalW -= el * fontSize / 1000;
+                }
+            }
+            totalW += charSpace * nGlyphs;
+            const rawT = text.normalize('NFC');
+            if (!rawT) continue;
+            const x = tm[4];
+            const y = tm[5];
+            if (rawT.trim()) {
+                const lead = rawT.length - rawT.trimStart().length;
+                const ex = lead ? x + lead * charSpace : x;
+                items.push({
+                    text: rawT,
+                    x: ex,
+                    y: y,
+                    w: totalW,
+                    p: pageNum,
+                    col: getColumnIndex(ex),
+                    h: fontSize
+                });
+            } else {
+                items.push({
+                    text: ' ',
+                    x: x,
+                    y: y,
+                    w: totalW,
+                    p: pageNum,
+                    col: getColumnIndex(x),
+                    h: fontSize,
+                    isSpace: true
+                });
+            }
+        }
+    }
+    items.sort((a, b) => {
+        if (a.y !== b.y) return b.y - a.y;
+        return a.x - b.x;
+    });
+    return items;
+}
+
+async function extractAllRunsFromPdf(fileData, onProgress) {
+    const pdf = await pdfjsLib.getDocument({ data: fileData }).promise;
+    const totalPages = pdf.numPages;
+    const OPS = pdfjsLib.OPS;
+    const allRuns = [];
+    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+        if (onProgress) onProgress(pageNum, totalPages);
+        const page = await pdf.getPage(pageNum);
+        const opList = await page.getOperatorList();
+        const items = extractPageItemsFromOperatorList(opList, pageNum, OPS);
+        allRuns.push(...items);
+    }
+    return { allRuns, totalPages };
+}
+
 if (window.pdfjsLib) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
@@ -420,57 +518,20 @@ btnProcess.addEventListener('click', async () => {
 
     try {
         const fileData = await currentPdfFile.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({ data: fileData }).promise;
-        const totalPages = pdf.numPages;
-
-        let allRuns = [];
-
-        for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+        const { allRuns } = await extractAllRunsFromPdf(fileData, (pageNum, totalPages) => {
             const pct = Math.round((pageNum / totalPages) * 70);
             progressBar.style.width = `${pct}%`;
             progressPct.innerText = `${pct}%`;
             progressText.innerText = `Đang đọc trang ${pageNum} / ${totalPages}...`;
-
-            const page = await pdf.getPage(pageNum);
-            const textContent = await page.getTextContent();
-
-            const rawItems = textContent.items;
-            const items = [];
-
-            for (let i = 0; i < rawItems.length; i++) {
-                const it = rawItems[i];
-                if (!it.str || it.str.trim().length === 0) continue;
-
-                const tx = it.transform;
-                const x = tx[4];
-                const y = tx[5];
-                const width = it.width || 0;
-
-                items.push({
-                    text: it.str,
-                    x: x,
-                    y: y,
-                    w: width,
-                    p: pageNum,
-                    col: getColumnIndex(x)
-                });
-            }
-
-            items.sort((a, b) => {
-                if (Math.abs(a.y - b.y) > 3.5) {
-                    return b.y - a.y;
-                }
-                return a.x - b.x;
-            });
-
-            allRuns.push(...items);
-        }
+        });
 
         progressText.innerText = `Đang trích xuất thông tin Kế hoạch và tách ca ${getTeam().label}...`;
         progressBar.style.width = `85%`;
         progressPct.innerText = `85%`;
 
         window._lastAllRuns = allRuns;
+        window._lastVerificationByTeam = {};
+        clearVerificationPanel();
         currentDocMetadata = extractDocMetadata(allRuns);
         currentDocMetadata.weekNum = getWeekNumberFromDoc(currentDocMetadata, allRuns);
         if (currentTeamKey === 'ALL') {
@@ -489,8 +550,14 @@ btnProcess.addEventListener('click', async () => {
             resultSection.classList.remove('hidden');
             statusLabel.innerText = "Đã tách xong";
             btnProcess.disabled = false;
-            if (currentTeamKey === 'ALL') renderAllTeamsView();
-            else renderScheduleTable();
+            if (currentTeamKey === 'ALL') {
+                renderAllTeamsView();
+                const box = document.getElementById('check-panel');
+                if (box && (currentDocMetadata.warnings || []).length > 0) box.classList.remove('hidden');
+                renderAllClassificationPanel();
+            } else {
+                renderScheduleTable();
+            }
         }, 300);
 
     } catch (err) {
@@ -512,67 +579,142 @@ function getColumnIndex(x) {
     return 6;
 }
 
-function groupRunsToLines(runs) {
-    if (!runs || runs.length === 0) return [];
-
-    const pagesMap = {};
-    runs.forEach(r => {
-        if (!pagesMap[r.p]) pagesMap[r.p] = [];
-        pagesMap[r.p].push(r);
-    });
-
-    const allLines = [];
-    Object.keys(pagesMap).map(Number).sort((a,b) => a - b).forEach(pNum => {
-        const pRuns = pagesMap[pNum];
-        pRuns.sort((a, b) => {
-            if (Math.abs(a.y - b.y) > 3.5) return b.y - a.y;
-            return a.x - b.x;
-        });
-
-        let curLine = [pRuns[0]];
-        let curY = pRuns[0].y;
-
-        for (let i = 1; i < pRuns.length; i++) {
-            const r = pRuns[i];
-            if (Math.abs(r.y - curY) < 3.5) {
-                curLine.push(r);
-            } else {
-                curLine.sort((a, b) => a.x - b.x);
-                allLines.push(joinRunsWithSpaces(curLine));
-                curLine = [r];
-                curY = r.y;
-            }
-        }
-        if (curLine.length > 0) {
-            curLine.sort((a, b) => a.x - b.x);
-            allLines.push(joinRunsWithSpaces(curLine));
-        }
-    });
-
-    return cleanCellLines(allLines);
+// Số mét chỉ số trên (cỡ chữ ~7pt) được PDF trả về thành run riêng, cao hơn dòng nền ~4pt.
+function isEmptySpace(r) {
+    return !!(r && (r.isSpace || ((r.h === 0 || r.h == null) && !String(r.text || '').trim())));
 }
 
+function isSupRun(r) {
+    return !!(r && !isEmptySpace(r) && r.h != null && r.h > 0 && r.h <= 8.5);
+}
+
+// Ghép các run cùng trang thành dòng (dung sai y = yTol), gắn run chỉ số trên vào dòng nền tương ứng.
+// Trả về [{p, y, runs}] — dòng nền trước, sau đó mới tới số chỉ số trên được gắn vào.
+function buildLines(runs, yTol = 2.0) {
+    if (!runs || runs.length === 0) return [];
+    const byPage = {};
+    runs.forEach(r => {
+        if (!byPage[r.p]) byPage[r.p] = [];
+        byPage[r.p].push(r);
+    });
+    const lines = [];
+    Object.keys(byPage).map(Number).sort((a, b) => a - b).forEach(pNum => {
+        const rs = byPage[pNum].map(r => isEmptySpace(r) ? Object.assign({}, r, { isSpace: true, text: ' ' }) : r);
+        const base = rs.filter(r => !isSupRun(r));
+        const sups = rs.filter(r => isSupRun(r));
+        base.sort((a, b) => {
+            if (a.y !== b.y) return b.y - a.y;
+            return a.x - b.x;
+        });
+        const pLines = [];
+        base.forEach(r => {
+            const last = pLines[pLines.length - 1];
+            if (last && Math.abs(last.y - r.y) <= yTol) {
+                last.runs.push(r);
+            } else {
+                pLines.push({ p: pNum, y: r.y, runs: [r] });
+            }
+        });
+        sups.forEach(sp => {
+            const cands = pLines.filter(l => (sp.y - l.y) >= 1.2 && (sp.y - l.y) <= 6.0);
+            if (cands.length) {
+                let tgt = cands[0];
+                cands.forEach(l => {
+                    if (Math.abs(sp.y - l.y - 4.0) <= Math.abs(sp.y - tgt.y - 4.0)) tgt = l;
+                });
+                tgt.runs.push(Object.assign({}, sp, { _sup: true }));
+            } else {
+                pLines.push({ p: pNum, y: sp.y, runs: [Object.assign({}, sp, { _sup: true })] });
+            }
+        });
+        pLines.sort((a, b) => b.y - a.y);
+        lines.push(...pLines);
+    });
+    return lines;
+}
+
+// Ghép các mảnh chữ theo thứ tự x: số chỉ số trên (+NNN) dán liền vào số đứng trước;
+// chèn dấu cách khi khoảng hở x >= 1.2pt hoặc mảnh có sẵn dấu cách.
 function joinRunsWithSpaces(lineRuns) {
     if (!lineRuns || lineRuns.length === 0) return '';
-    let res = lineRuns[0].text;
-    for (let i = 1; i < lineRuns.length; i++) {
-        const prev = lineRuns[i - 1];
-        const cur = lineRuns[i];
-        const prevText = prev.text || '';
-        const curText = cur.text || '';
-        const prevEnd = prev.x + (prev.w || 0);
-        const gap = cur.x - prevEnd;
-        const isPrevPrefix = /(?:Đ\/c|đ\/c|\d+\.)$/i.test(prevText.trim());
-
-        if (prevText.endsWith(' ') || curText.startsWith(' ')) {
-            res += curText;
-        } else if (gap >= 0.5 || isPrevPrefix) {
-            res += ' ' + curText;
-        } else {
-            res += curText;
+    const rs = lineRuns.slice().sort((a, b) => {
+        if (a.x !== b.x) return a.x - b.x;
+        return a.y - b.y;
+    });
+    let txt = '';
+    let prev = null;      // run ngay trước (kể cả run khoảng trắng)
+    let lastReal = null;  // run chữ thật gần nhất
+    for (let i = 0; i < rs.length; i++) {
+        const r = rs[i];
+        const t = r.text || '';
+        if (r._sup) {
+            const supT = t.replace(/\s+/g, '');
+            txt = (lastReal === null ? supT : txt.replace(/\s+$/, '') + supT);
+            prev = r; lastReal = r;
+            continue;
         }
+        if (r.isSpace) {
+            if (txt && !txt.endsWith(' ')) txt += ' ';
+            prev = r;
+            continue;
+        }
+        if (lastReal === null) {
+            txt += t;
+        } else if (prev !== lastReal) {
+            // có run khoảng trắng ngay trước
+            if (!txt.endsWith(' ')) txt += ' ';
+            if (t.startsWith(' ')) txt += t.slice(1); else txt += t;
+        } else if (lastReal._sup) {
+            const first = t.slice(0, 1);
+            txt += (/\p{L}/u.test(first) ? ' ' : '') + t;
+        } else if (t.startsWith(' ')) {
+            txt += t;
+        } else {
+            const gap = r.x - (lastReal.x + (lastReal.w || 0));
+            if (gap >= 1.2) txt += ' ' + t;
+            else txt += t;
+        }
+        lastReal = r; prev = r;
     }
-    return res;
+    return txt.replace(/[ \t]+/g, ' ').trim();
+}
+
+function groupRunsToLines(runs) {
+    if (!runs || runs.length === 0) return [];
+    const lines = buildLines(runs, 2.0).map(l => joinRunsWithSpaces(l.runs));
+    return cleanCellLines(lines);
+}
+
+// Ghép theo hàng ngang trên toàn trang (trang 1, trang ký): các đoạn cách nhau >= segGap được tách riêng.
+function groupRunsToRows(runs, yTol = 2.0, segGap = 30.0) {
+    const rows = [];
+    buildLines(runs, yTol).forEach(l => {
+        const rs = (l.runs || []).slice().sort((a, b) => a.x - b.x);
+        const segments = [];
+        const segXs = [];
+        let cur = [];
+        let prev = null;
+        const flush = () => {
+            if (!cur.length) return;
+            const sg = joinRunsWithSpaces(cur);
+            if (sg.trim()) {
+                segments.push(sg.trim());
+                segXs.push(cur[0].x || 0);
+            }
+            cur = [];
+        };
+        rs.forEach(r => {
+            if (prev !== null && !r._sup && !prev._sup) {
+                const gap = r.x - (prev.x + (prev.w || 0));
+                if (gap >= segGap) flush();
+            }
+            cur.push(r);
+            prev = r;
+        });
+        flush();
+        if (segments.length) rows.push({ p: l.p, y: l.y, segments, segXs, text: segments.join(' ') });
+    });
+    return rows;
 }
 
 function splitGluedVietnameseWords(text) {
@@ -770,13 +912,6 @@ function cleanCellLines(lines) {
     }
     let raw = lines.join('\n');
 
-    // 1. Remove stray chainage numbers that attached to header lines
-    raw = raw.replace(/(\*?\s*Tuần tra,\s*kiểm soát\s*cơ động\s*):?\s*\+\d+/gi, '$1:');
-    raw = raw.replace(/(\*?\s*Tuần tra,\s*kiểm soát\s*công khai[^:]*):?\s*\+\d+/gi, '$1:');
-    raw = raw.replace(/(1\.\s*Tuần tra,\s*kiểm soát\s*cơ động\s*):?\s*\+\d+/gi, '$1:');
-    raw = raw.replace(/(2\.\s*Kiểm soát\s*tại[^:]*):?\s*\+\d+/gi, '$1:');
-    raw = raw.replace(/:\s*\+\d+/g, ':');
-
     // Fix and unify all combined headings FIRST (including all variants with colons, newlines, duplicate bullets)
     const combPattern = /(?:\*|\b1\.)?\s*Tuần\s*tra,\s*kiểm\s*soát\s*cơ\s*động:?\s*(?:\r?\n|\s)*(?:kết\s*hợp\s*với|hợp\s*với):?\s*(?:\r?\n|\s)*(?:\*|\b2\.)?\s*[Kk]iểm\s*soát\s*tại\s*(?:một|01)\s*điểm\s*(?:\r?\n|\s)*trên\s*đường\s*giao\s*thông:?/gi;
     raw = raw.replace(combPattern, '* Tuần tra, kiểm soát cơ động kết hợp với kiểm soát tại một điểm trên đường giao thông:');
@@ -790,28 +925,6 @@ function cleanCellLines(lines) {
     // Re-verify combined heading after line separation
     raw = raw.replace(combPattern, '* Tuần tra, kiểm soát cơ động kết hợp với kiểm soát tại một điểm trên đường giao thông:');
     raw = raw.replace(/\*?\s*Tuần\s*tra,\s*kiểm\s*soát\s*công\s*khai:?\s*(?:\r?\n|\s)*(?:kết\s*hợp\s*với|hợp\s*với):?\s*(?:\r?\n|\s)*\*?\s*(?:hoá|hóa)\s*trang:?/gi, '* Tuần tra, kiểm soát công khai kết hợp với hoá trang:');
-
-    // 2. Standardize Route 1 (Trà Vinh cũ): QL53 (Km 43+108 -> 166+858), QL53B, QL54 (82+700 -> 148+200), QL60 (11+308 -> 101+226)
-    if (raw.includes('QL53') && (raw.includes('43') || raw.includes('166')) && raw.includes('Trà Vinh cũ')) {
-        raw = raw.replace(
-            /QL53.*?101.*?(?=Các tuyến đường|$)/s,
-            'QL53, từ Km 43+108 đến Km 166+858; QL53B; QL54, từ Km 82+700 đến Km 148+200; QL60, từ Km 11+308 đến Km 101+226; '
-        );
-    }
-
-    // 3. Standardize Route 2 (Trà Vinh, Nguyệt Hóa...): QL53 (Km 56+700 -> 65+450), QL54 (144+450 -> 148+200), QL60 (71 -> 72)
-    if (raw.includes('QL53') && (raw.includes('56') || raw.includes('65')) && (raw.includes('Trà Vinh') || raw.includes('Nguyệt Hóa'))) {
-        raw = raw.replace(
-            /QL53.*?Km\s*72;?/s,
-            'QL53, từ Km 56+700 đến Km 65+450; QL54, từ Km 144+450 đến Km 148+200; QL60, từ Km 71 đến Km 72;'
-        );
-    }
-
-    // 4. General chainage cleaners
-    raw = raw.replace(/Km\s+(\d+)\s+đến\s+Km\s*\+(\d+)\+(\d+)\s+(\d+)/g, 'Km $1+$2 đến Km $4+$3');
-    raw = raw.replace(/Km\s+(\d+)\s*\+(\d+)\s+đến\s+Km\s+(\d+)\s*\+(\d+)/g, 'Km $1+$2 đến Km $3+$4');
-    raw = raw.replace(/Km\s+(\d+)\s*\n*\s*\+(\d+)/g, 'Km $1+$2');
-    raw = raw.replace(/(\d+)\s*\n*\s*\+(\d+)/g, '$1+$2');
 
     const clean = [];
     const linesArr = raw.split('\n');
@@ -830,10 +943,6 @@ function cleanCellLines(lines) {
             continue;
         }
 
-        if (/^\+\d+$/.test(l)) {
-            if (clean.length > 0) clean[clean.length - 1] += l;
-            continue;
-        }
         l = l.replace(/\\\(/g, '(').replace(/\\\)/g, ')').replace(/\\\\/g, '');
         l = l.replace(/Vơ Hoàng Tuấn/g, 'Võ Hoàng Tuấn');
         l = l.replace(/Pḥng/g, 'Phòng');
@@ -932,66 +1041,87 @@ function mergeOfficerFragments(lines) {
     return out;
 }
 
+function cleanMetaText(t) {
+    t = String(t || '').replace(/\\\\/g, '').replace(/\s+/g, ' ').trim();
+    t = splitGluedVietnameseWords(t);
+    t = t.replace(/Pḥng/g, 'Phòng').replace(/Pḥng/g, 'Phòng');
+    t = t.replace(/\s+([,.;:])/g, '$1').replace(/([(\[])\s+/g, '$1').replace(/\s+(\))/g, ')');
+    return t.trim();
+}
+
 function extractDocMetadata(allRuns) {
     const meta = {
-        agencyDept: "PHÒNG CẢNH SÁT GIAO THÔNG",
-        agencyTeam: "ĐỘI CẢNH SÁT GIAO THÔNG ĐƯỜNG BỘ",
+        agencyDept: "",
+        agencyTeam: "",
         headerDate: "",
-        title: "KẾ HOẠCH CÔNG TÁC TUẦN",
+        title: "",
         dateRange: "",
-        introText: "1. Thực hiện Kế hoạch số 121/KH-PC08 ngày 22/10/2024 của Phòng PC08, Công an tỉnh Vĩnh Long về thực hiện cao điểm tổng rà soát, phát hiện, thống kê người điều khiển phương tiện mà trong cơ thể có chất ma túy; các điểm, tụ điểm phức tạp về ma túy và đấu tranh, phòng chống tội phạm về ma túy của lực lượng Cảnh sát giao thông trên địa bàn tỉnh; Kế hoạch số 2487/KH-CAT ngày 30/12/2025 của Công an tỉnh về huy động lực lượng khác trong Công an tỉnh phối hợp tuần tra, kiểm soát bảo đảm trật tự, an toàn giao thông đường bộ; Kế hoạch 22/KH-PC08 ngày 18/3/2026 của Phòng PC08 về việc tuần tra, kiểm tra, kiểm soát, xử lý các chuyên đề vi phạm là nguyên nhân chính gây tai nạn giao thông trên các tuyến giao thông đường bộ; Kế hoạch số 166/KH-PC08 ngày 09/6/2026 của Phòng PC08 về việc thực hiện cao điểm phối hợp tuyên truyền, tấn công trấn áp tội phạm về ma tuý giữa Việt Nam, Trung Quốc, Lào và Myanmar trên các tuyến giao thông của lực lượng Cảnh sát giao thông; Kế hoạch số 399/KH-CAT-PC08 ngày 25/8/2026 của Công an tỉnh về tổng kiểm soát, xử lý vi phạm về trật tự an toàn giao thông đường bộ đối với phương tiện kinh doanh vận tải trên địa bàn tỉnh; Kế hoạch số 197/KH-PC08 ngày 14/9/2026 của Phòng PC08 về việc phối hợp tuần tra, kiểm soát phòng, chống đua xe trái phép và phòng chống các loại tội phạm hoạt động theo các tuyến giao thông trên địa bàn tỉnh; Căn cứ kết quả công tác điều tra cơ bản tuyến, điều tra, giải quyết tai nạn giao thông, kết quả xử lý vi phạm giao thông, tình hình trật tự, an toàn giao thông, trật tự xã hội, vi phạm giao thông nổi lên từ ngày 21/9/2026 đến ngày 27/9/2026, Đội Cảnh sát giao thông đường bộ xây dựng kế hoạch công tác tuần như sau:",
-        section2Text: "Tùy theo tình hình thực tế giao cho chỉ huy Đội Cảnh sát giao thông đường bộ báo cáo Lãnh đạo phòng thay đổi tuyến, địa bàn, thời gian, lực lượng, phương tiện, thiết bị kỹ thuật nghiệp vụ, công cụ hỗ trợ và các điều kiện khác trong kế hoạch ngày cho phù hợp.",
-        signerDoiTruong: "Thượng tá Trần Văn Tiếp",
-        signerLanhDao: "Thượng tá Nguyễn Ngọc Ân",
+        formCode: "",
+        formNote: "",
+        introText: "",
+        section2Text: "",
+        signerDoiTruong: "",
+        signerLanhDao: "",
+        signerDoiTruongTitle: "",
+        signerLanhDaoTitle: "",
+        section2Heading: "",
+        noiNhan: "",
         startDate: null,
-        endDate: null
+        endDate: null,
+        warnings: []
     };
 
     if (!allRuns || allRuns.length === 0) return meta;
 
     const p1Runs = allRuns.filter(r => r.p === 1);
-    const p1Lines = groupRunsToLines(p1Runs);
-    const p1FullText = p1Runs.map(r => r.text).join(' ');
+    const p1Rows = groupRunsToRows(p1Runs);
+    const p1Lines = p1Rows.map(r => r.text);
+    const p1FullText = p1Lines.join(' ');
 
-    // 1. Header Date: e.g. "Vĩnh Long, ngày ... tháng ... năm ..."
+    // 0. Mẫu số & Kèm theo Thông tư (nguyên văn từ trang 1)
+    const formText = cleanMetaText(p1Rows.filter(r => r.y >= 480).map(r => r.text).join(' '));
+    let fm = formText.match(/Mẫu số\s*([0-9A-Za-zÀ-ỹ]+(?:\s*\/\s*[0-9A-Za-zÀ-ỹ]+)?)/);
+    if (fm) meta.formCode = fm[0].replace(/\s*\/\s*/g, '/').trim();
+    let fn = formText.match(/\((Kèm theo Thông tư.*?)\)\s*$/);
+    if (!fn) fn = formText.match(/(Kèm theo Thông tư.*)/);
+    if (fn) meta.formNote = fn[0].startsWith('(') ? fn[0].trim() : '(' + fn[0].replace(/^\(/, '').replace(/\)+$/, '').trim() + ')';
+
+    // 0b. Cơ quan / đơn vị (góc trên trái trang 1)
+    let hdRow = p1Rows.find(r => /ngày\s+\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4}/i.test(r.text));
+    const band = p1Rows.filter(r => (hdRow ? r.y > hdRow.y : true) && r.y < 480).sort((a, b) => b.y - a.y);
+    const agencySegs = [];
+    band.forEach(r => {
+        (r.segments || []).forEach((sg, idx) => {
+            const sx = (r.segXs || [])[idx] || 0;
+            if (sx < 330 && !/CỘNG\s*HÒA|Độc\s*lập|Mẫu\s*số|Kèm\s*theo/i.test(sg)) agencySegs.push(sg.trim());
+        });
+    });
+    if (agencySegs.length >= 1) meta.agencyDept = cleanMetaText(agencySegs[0]);
+    if (agencySegs.length >= 2) meta.agencyTeam = cleanMetaText(agencySegs[1]);
+
+    // 1. Header date
     let foundHeaderDate = "";
     for (const line of p1Lines) {
         const m = line.match(/([A-Za-zÀ-ỹ\s]+,\s*ngày\s+\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4})/i) ||
                   line.match(/(ngày\s+\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4})/i);
-        if (m) {
-            foundHeaderDate = m[1].trim();
-            break;
-        }
-    }
-    if (!foundHeaderDate) {
-        const m = p1FullText.match(/([A-Za-zÀ-ỹ\s]+,\s*ngày\s+\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4})/i) ||
-                  p1FullText.match(/(ngày\s+\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4})/i);
-        if (m) foundHeaderDate = m[1].trim();
+        if (m) { foundHeaderDate = m[1].trim(); break; }
     }
     if (foundHeaderDate) {
         if (!foundHeaderDate.includes(',')) foundHeaderDate = 'Vĩnh Long, ' + foundHeaderDate;
-        meta.headerDate = foundHeaderDate;
+        meta.headerDate = cleanMetaText(foundHeaderDate);
     }
 
-    // 2. Title: "KẾ HOẠCH CÔNG TÁC TUẦN ..."
+    // 2. Title
     for (const line of p1Lines) {
         const m = line.match(/(KẾ\s+HOẠCH\s+(?:CÔNG\s+TÁC\s+)?TUẦN(?:\s+THỨ|\s+SỐ)?(?:\s+\d+)?)/i);
-        if (m) {
-            meta.title = m[1].trim().toUpperCase();
-            break;
-        }
-    }
-    if (meta.title === "KẾ HOẠCH CÔNG TÁC TUẦN") {
-        const m = p1FullText.match(/(KẾ\s+HOẠCH\s+(?:CÔNG\s+TÁC\s+)?TUẦN(?:\s+THỨ|\s+SỐ)?(?:\s+\d+)?)/i);
-        if (m) meta.title = m[1].trim().toUpperCase();
+        if (m) { meta.title = m[1].trim().toUpperCase(); break; }
     }
 
-    // 3. Date Range: "(Từ ngày ... đến ngày ...)"
+    // 3. Date range
     const drPatterns = [
         /\(?\s*(?:Từ\s+ngày|từ\s+ngày|Từ|từ)\s*(\d{1,2})[\/\.\-](\d{1,2})(?:[\/\.\-](\d{2,4}))?\s*(?:đến\s+ngày|đến|-|–)\s*(\d{1,2})[\/\.\-](\d{1,2})(?:[\/\.\-](\d{2,4}))?\s*\)?/i,
         /\((\d{1,2})[\/\.\-](\d{1,2})(?:[\/\.\-](\d{2,4}))?\s*(?:đến|-|–)\s*(\d{1,2})[\/\.\-](\d{1,2})(?:[\/\.\-](\d{2,4}))?\)/i
     ];
-
     const normalizeDateStr = (str) => {
         if (!str) return '';
         return str
@@ -1000,7 +1130,6 @@ function extractDocMetadata(allRuns) {
             .replace(/([\/\.\-])\s+(\d)/g, '$1$2')
             .replace(/\s*([\/\.\-])\s*/g, '$1');
     };
-
     let drMatch = null;
     for (const line of p1Lines) {
         const normLine = normalizeDateStr(line);
@@ -1017,100 +1146,78 @@ function extractDocMetadata(allRuns) {
             if (drMatch) break;
         }
     }
-
     if (drMatch) {
-        const sD = parseInt(drMatch[1], 10);
-        const sM = parseInt(drMatch[2], 10);
+        const sD = parseInt(drMatch[1], 10), sM = parseInt(drMatch[2], 10);
         let sY = drMatch[3] ? parseInt(drMatch[3], 10) : null;
-
-        const eD = parseInt(drMatch[4], 10);
-        const eM = parseInt(drMatch[5], 10);
+        const eD = parseInt(drMatch[4], 10), eM = parseInt(drMatch[5], 10);
         let eY = drMatch[6] ? parseInt(drMatch[6], 10) : null;
-
         if (!eY && sY) eY = sY;
         if (!sY && eY) sY = eY;
         if (!sY && !eY) {
             const yM = meta.headerDate.match(/năm\s+(\d{4})/i);
             const curY = yM ? parseInt(yM[1], 10) : new Date().getFullYear();
-            sY = curY;
-            eY = curY;
+            sY = curY; eY = curY;
         }
         if (sY < 100) sY += 2000;
         if (eY < 100) eY += 2000;
-
         meta.startDate = new Date(sY, sM - 1, sD);
         meta.endDate = new Date(eY, eM - 1, eD);
-
-        const sDayStr = sD.toString().padStart(2, '0');
-        const sMonthStr = sM.toString().padStart(2, '0');
-        const eDayStr = eD.toString().padStart(2, '0');
-        const eMonthStr = eM.toString().padStart(2, '0');
-
-        meta.dateRange = `(Từ ngày ${sDayStr}/${sMonthStr}/${sY} đến ngày ${eDayStr}/${eMonthStr}/${eY})`;
+        meta.dateRange = `(Từ ngày ${String(sD).padStart(2, '0')}/${String(sM).padStart(2, '0')}/${sY} đến ngày ${String(eD).padStart(2, '0')}/${String(eM).padStart(2, '0')}/${eY})`;
     }
 
-    // 4. Extract Intro paragraph 1
+    // 4. Intro paragraph "1. Thực hiện ... như sau:"
     const introArr = [];
     let isIntro = false;
     for (const line of p1Lines) {
-        if (/^1\.\s*Thực\s*hiện/i.test(line)) {
-            isIntro = true;
-        }
+        if (/^1\.\s*Thực\s*hiện/i.test(line.trim())) isIntro = true;
         if (isIntro) {
-            introArr.push(line);
-            if (/như\s*sau\s*:?/i.test(line)) {
-                isIntro = false;
-                break;
-            }
+            introArr.push(line.trim());
+            if (/như\s*sau\s*:?/i.test(line)) { isIntro = false; break; }
         }
     }
-    if (introArr.length > 0) {
-        meta.introText = introArr.join(' ');
-    }
+    if (introArr.length > 0) meta.introText = cleanMetaText(introArr.join(' '));
 
-    // 5. Signatures and Section 2 from the end of the document
+    // 5. End page: section 2 + signers
     const maxPage = Math.max(1, ...allRuns.map(r => r.p));
-    const endRuns = allRuns.filter(r => r.p >= Math.max(1, maxPage - 1));
-    const endLines = groupRunsToLines(endRuns);
-
-    let sec2Arr = [];
+    const endRows = groupRunsToRows(allRuns.filter(r => r.p === maxPage));
+    const sec2Arr = [];
     let isSec2 = false;
-    for (const line of endLines) {
-        if (/^2\.\s*Thực\s*hiện\s*yêu\s*cầu/i.test(line)) {
-            isSec2 = true;
-            continue;
-        }
+    for (const r of endRows) {
+        const txt = (r.text || '').trim();
+        if (/^2\.\s*Thực\s*hiện\s*yêu\s*cầu/i.test(txt)) { meta.section2Heading = txt.replace(/\s+/g, ' '); isSec2 = true; continue; }
         if (isSec2) {
-            if (/Nơi\s*nhận|ĐỘI\s*TRƯỞNG|TRƯỞNG\s*PHÒNG/i.test(line)) {
-                isSec2 = false;
-                break;
-            }
-            sec2Arr.push(line);
+            if (/Nơi\s*nhận|KT\.\s*TRƯỞNG|TRƯỞNG\s*PHÒNG/i.test(txt)) { isSec2 = false; break; }
+            sec2Arr.push(txt);
         }
     }
-    if (sec2Arr.length > 0) {
-        meta.section2Text = sec2Arr.join(' ');
-    }
+    if (sec2Arr.length > 0) meta.section2Text = cleanMetaText(sec2Arr.join(' '));
 
-    // Extract Signer names
-    for (let i = 0; i < endLines.length; i++) {
-        const line = endLines[i].trim();
-        if (/^ĐỘI\s*TRƯỞNG$/i.test(line) && i + 1 < endLines.length) {
-            const nextL = endLines[i + 1].trim();
-            if (nextL && !/TRƯỞNG|PHÒNG|Nơi|Lưu/i.test(nextL)) {
-                meta.signerDoiTruong = nextL;
-            }
+    const titleRe = /^(Thượng tá|Đại tá|Trung tá|Thiếu tá|Thượng úy|Đại úy|Trung úy|Thiếu úy)\s+/;
+    const lanhDaoTitles = [], doiTruongTitles = [];
+    for (const r of endRows) {
+        const segs = r.segments || [];
+        const left = (segs[0] || '').trim();
+        const right = segs.slice(1).join(' ').trim();
+        if (/KT\.\s*TRƯỞNG\s*PHÒNG|PHÓ\s*TRƯỞNG\s*PHÒNG|KT\.\s*ĐỘI\s*TRƯỞNG|PHÓ\s*ĐỘI\s*TRƯỞNG/i.test(r.text || '')) {
+            if (left && /TRƯỞNG|PHÒNG|ĐỘI/i.test(left)) lanhDaoTitles.push(left.replace(/\s+/g, ' '));
+            if (right && /TRƯỞNG|PHÒNG|ĐỘI/i.test(right)) doiTruongTitles.push(right.replace(/\s+/g, ' '));
         }
-        if (/(?:KT\.\s*TRƯỞNG\s*PHÒNG|PHÓ\s*TRƯỞNG\s*PHÒNG)/i.test(line) && i + 1 < endLines.length) {
-            for (let j = i + 1; j < Math.min(endLines.length, i + 4); j++) {
-                const candidate = endLines[j].trim();
-                if (candidate && !/KT\.|TRƯỞNG|PHÒNG|ĐỘI|Nơi|Lưu/i.test(candidate)) {
-                    meta.signerLanhDao = candidate;
-                    break;
-                }
-            }
+        if (titleRe.test(left)) {
+            meta.signerLanhDao = cleanMetaText(left);
+            if (right && titleRe.test(right)) meta.signerDoiTruong = cleanMetaText(right);
         }
     }
+    if (lanhDaoTitles.length) meta.signerLanhDaoTitle = Array.from(new Set(lanhDaoTitles)).join('\n');
+    if (doiTruongTitles.length) meta.signerDoiTruongTitle = Array.from(new Set(doiTruongTitles)).join('\n');
+
+    const nnLines = [];
+    let inNN = false;
+    for (const r of endRows) {
+        const txt = (r.text || '').trim();
+        if (/^Nơi\s*nhận\s*:?/i.test(txt)) { inNN = true; nnLines.push('Nơi nhận:'); continue; }
+        if (inNN && txt) nnLines.push(txt.replace(/\s+/g, ' '));
+    }
+    if (nnLines.length) meta.noiNhan = nnLines.join('\n');
 
     meta.weekNum = getWeekNumberFromDoc(meta, allRuns);
     return meta;
@@ -1475,197 +1582,281 @@ function renderCol2Entries(col2Lines, roster, toName) {
     return { lines, names: kept.map(k => k.name) };
 }
 
-function parseWeeklyScheduleFromRuns(allRuns, docMetadata, teamKey = currentTeamKey, roster = null) {
-    if (!roster) roster = officersByTeam[teamKey] || getTeam(teamKey).defaultOfficers;
-    allRuns = fixSplitToHeaders(allRuns);
-    const DAY_TARGETS = [
-        { name: "Thứ hai", aliases: ["thứ hai", "thứ 2"] },
-        { name: "Thứ ba",  aliases: ["thứ ba", "thứ 3"] },
-        { name: "Thứ tư",  aliases: ["thứ tư", "thứ 4"] },
-        { name: "Thứ năm", aliases: ["thứ năm", "thứ 5"] },
-        { name: "Thứ sáu", aliases: ["thứ sáu", "thứ 6"] },
-        { name: "Thứ bảy", aliases: ["thứ bảy", "thứ 7"] },
-        { name: "Chủ nhật",aliases: ["chủ nhật", "chủ nhật:", "cn"] }
-    ];
+// ===== Nhận diện ngày / ca / phân loại tổ (đồng bộ với split_schedule.py) =====
+const DAY_DEFS = [
+    { name: "Thứ hai", pats: [/^thứ\s*hai/, /^thứ\s*2/] },
+    { name: "Thứ ba",  pats: [/^thứ\s*ba/, /^thứ\s*3/] },
+    { name: "Thứ tư",  pats: [/^thứ\s*tư/, /^thứ\s*4/] },
+    { name: "Thứ năm", pats: [/^thứ\s*năm/, /^thứ\s*5/] },
+    { name: "Thứ sáu", pats: [/^thứ\s*sáu/, /^thứ\s*6/] },
+    { name: "Thứ bảy", pats: [/^thứ\s*bảy/, /^thứ\s*7/] },
+    { name: "Chủ nhật", pats: [/^chủ\s*nhật/] }
+];
 
-    const dayIndices = [];
-    let currentTargetIdx = 0;
+function isToHeaderFragment(r) {
+    if (!r || r.col !== 2 || (r.x || 0) < 150 || r.isSpace) return false;
+    const t = (r.text || '').trim();
+    return /^T[ổôo]\s*\d{0,2}$/.test(t) || /^\d{1,2}$/.test(t);
+}
 
-    for (let idx = 0; idx < allRuns.length; idx++) {
-        if (currentTargetIdx >= DAY_TARGETS.length) break;
-
-        const r = allRuns[idx];
-        if (r.col === 1 || r.x < 140) {
-            const textLower = r.text.trim().toLowerCase();
-            const target = DAY_TARGETS[currentTargetIdx];
-
-            const matched = target.aliases.some(alias => {
-                if (textLower === alias) return true;
-                if (textLower.startsWith(alias + ' ') || textLower.startsWith(alias + '\n') || textLower.startsWith(alias + ':')) return true;
-                if (textLower.includes(alias)) return true;
-                return false;
-            });
-
-            if (matched) {
-                // Look for date in column 1 in immediate next runs
-                let foundDate = "";
-                for (let scanIdx = idx; scanIdx < Math.min(allRuns.length, idx + 40); scanIdx++) {
-                    const sr = allRuns[scanIdx];
-                    if (sr.col === 1 || sr.x < 140) {
-                        const dateM = sr.text.match(/\b(\d{1,2})[\/\.\-](\d{1,2})(?:[\/\.\-](\d{2,4}))?\b/);
-                        if (dateM) {
-                            const dVal = parseInt(dateM[1], 10);
-                            const mVal = parseInt(dateM[2], 10);
-                            let yVal = dateM[3] ? parseInt(dateM[3], 10) : (docMetadata?.startDate ? docMetadata.startDate.getFullYear() : new Date().getFullYear());
-                            if (yVal < 100) yVal += 2000;
-                            foundDate = `${dVal.toString().padStart(2, '0')}/${mVal.toString().padStart(2, '0')}/${yVal}`;
-                            break;
-                        }
-                    }
-                    if (scanIdx > idx + 5 && sr.text.trim().startsWith("Tổ ")) break;
-                }
-
-                // If Monday date was found directly in table, use it to anchor docMetadata.startDate
-                if (currentTargetIdx === 0 && foundDate && !docMetadata.startDate) {
-                    const [fD, fM, fY] = foundDate.split('/').map(Number);
-                    docMetadata.startDate = new Date(fY, fM - 1, fD);
-                }
-
-                const dayPage = r.p;
-                let dayStartIdx = idx;
-                for (let k = 0; k < allRuns.length; k++) {
-                    if (allRuns[k].p === dayPage) {
-                        const txt = allRuns[k].text.trim();
-                        if (txt.includes("Tổ Cảnh sát") || txt.includes("Tổ CSGT")) continue;
-                        if (/^Tổ\s*1\b/i.test(txt) || (txt.toLowerCase() === "tổ" && allRuns[k + 1]?.text.trim() === "1")) {
-                            dayStartIdx = k;
-                            break;
-                        }
-                    }
-                }
-
-                dayIndices.push({
-                    dayIndex: currentTargetIdx,
-                    day: target.name,
-                    date: foundDate,
-                    startIdx: dayStartIdx
-                });
-
-                currentTargetIdx++;
+function findDayRuns(runs) {
+    const out = [];
+    let lastIdx = -1;
+    DAY_DEFS.forEach((def, dayIndex) => {
+        let found = null;
+        for (let idx = lastIdx + 1; idx < runs.length; idx++) {
+            const r = runs[idx];
+            if (!(r.col === 1 || (r.x != null && r.x < 140))) continue;
+            const t = (r.text || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            if (def.pats.some(p => p.test(t))) { found = { idx, r }; break; }
+        }
+        if (!found) return;
+        lastIdx = found.idx;
+        const r = found.r;
+        const cands = [];
+        for (let k = found.idx + 1; k < Math.min(runs.length, found.idx + 80); k++) {
+            const se = runs[k];
+            if (se.p !== r.p) break;
+            if ((se.col === 1 || (se.x != null && se.x < 140)) && !se.isSpace) {
+                if ((se.y || 0) <= (r.y || 0) + 1 && (se.y || 0) >= (r.y || 0) - 25) cands.push(se);
             }
         }
-    }
+        cands.sort((a, b) => (b.y - a.y) || (a.x - b.x));
+        let joined = '';
+        let prev = null;
+        cands.forEach(se => {
+            const tx = (se.text || '').trim();
+            if (prev && prev.y === se.y) {
+                const gap = se.x - (prev.x + (prev.w || 0));
+                joined += (gap < 1.0 ? '' : ' ') + tx;
+            } else {
+                joined += (joined ? ' ' : '') + tx;
+            }
+            prev = se;
+        });
+        let dateStr = '';
+        const dm = joined.match(/(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{2,4})/);
+        if (dm) {
+            let yv = parseInt(dm[3], 10);
+            if (yv < 100) yv += 2000;
+            dateStr = `${dm[1].padStart(2, '0')}/${dm[2].padStart(2, '0')}/${yv}`;
+        }
+        out.push({ dayIndex, name: def.name, date: dateStr, page: r.p, y: r.y, anchorIdx: found.idx });
+    });
+    return out;
+}
 
-    // Two-pass anchor: If Monday date was missing but another day had date, calculate Monday
-    if (!docMetadata.startDate) {
-        for (const di of dayIndices) {
+function findToStarts(runs, startIdx, endIdx) {
+    const cand = [];
+    for (let i = startIdx; i < endIdx; i++) {
+        if (isToHeaderFragment(runs[i])) cand.push(Object.assign({}, runs[i], { _idx: i }));
+    }
+    const lines = buildLines(cand, 1.5);
+    const starts = [];
+    lines.forEach(l => {
+        const txt = joinRunsWithSpaces(l.runs);
+        const m = txt.match(/^T\s*ổ\s*(\d+)\s*$/);
+        if (!m) return;
+        let idx = Infinity;
+        (l.runs || []).forEach(r => { if (r._idx < idx) idx = r._idx; });
+        starts.push({ idx, name: `Tổ ${m[1]}` });
+    });
+    starts.sort((a, b) => a.idx - b.idx);
+    return starts;
+}
+
+function dayStartIndices(runs, days) {
+    const headers = findToStarts(runs, 0, runs.length);
+    return days.map(d => {
+        let cand = null;
+        for (const h of headers) {
+            if (h.idx < d.anchorIdx && runs[h.idx].p === d.page) cand = h.idx;
+        }
+        if (cand === null) {
+            for (const h of headers) {
+                if (h.idx > d.anchorIdx) { cand = h.idx; break; }
+            }
+        }
+        return cand;
+    });
+}
+
+function cleanShiftLines(lines) {
+    const out = [];
+    (lines || []).forEach(l => {
+        l = (l || '').trim();
+        if (!l) return;
+        l = l.replace(/\\\(/g, '(').replace(/\\\)/g, ')').replace(/\\\\/g, '');
+        out.push(l);
+    });
+    return cleanCellLines(out);
+}
+
+function extractShiftSlices(runs, startIdx, endIdx) {
+    const starts = findToStarts(runs, startIdx, endIdx);
+    const shifts = [];
+    for (let k = 0; k < starts.length; k++) {
+        const a = starts[k].idx;
+        const b = k + 1 < starts.length ? starts[k + 1].idx : endIdx;
+        const cols = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
+        for (let i = a; i < b; i++) {
+            const el = runs[i];
+            if (el.p >= 2 && (el.y || 0) > 540 && /^\d+$/.test((el.text || '').trim()) && el.col === 4) continue;
+            if ((el.text || '').includes('2. Thực hiện yêu cầu')) break;
+            if (el.isSpace) continue;
+            cols[el.col || 1].push(el);
+        }
+        shifts.push({ toName: starts[k].name, srcIdx: a, srcPage: runs[a].p, srcY: runs[a].y, cols });
+    }
+    return shifts;
+}
+
+function shiftLeader(entries) {
+    if (!entries || !entries.length) return null;
+    for (const e of entries) {
+        if (e.role === 'Tổ trưởng') return e.name;
+    }
+    return entries[0].name;
+}
+
+function getCrossTeamRosters() {
+    const all = {};
+    Object.keys(TEAMS).forEach(k => {
+        all[k] = (typeof officersByTeam !== 'undefined' && officersByTeam[k]) ? officersByTeam[k] : TEAMS[k].defaultOfficers;
+    });
+    return all;
+}
+
+// Phân loại ca theo Tổ trưởng (đồng bộ Python). Trả về { included, warnings, needsConfirm }.
+function classifyShiftForTeam(entries, teamKey, roster) {
+    if (!entries || !entries.length) return { included: false, warnings: [], needsConfirm: false };
+    const leader = shiftLeader(entries);
+    const all = getCrossTeamRosters();
+    if (roster) all[teamKey] = roster;
+    const leaderTeams = Object.keys(TEAMS).filter(k => matchNameToRoster(leader, all[k]));
+    const teamNames = entries.filter(e => e.name !== leader && matchNameToRoster(e.name, all[teamKey])).map(e => e.name);
+    const otherNames = [];
+    entries.forEach(e => {
+        if (e.name === leader) return;
+        if (matchNameToRoster(e.name, all[teamKey])) return;
+        for (const ok of Object.keys(TEAMS)) {
+            if (ok !== teamKey && matchNameToRoster(e.name, all[ok])) { otherNames.push([e.name, ok]); break; }
+        }
+    });
+    const warnings = [];
+    let needsConfirm = false;
+    if (leaderTeams.includes(teamKey)) {
+        if (leaderTeams.length > 1) {
+            warnings.push(`Ca do '${leader}' dẫn: Tổ trưởng có tên trong danh sách nhiều tổ (${leaderTeams.join(', ')}) — ca xuất hiện ở nhiều tổ, cần xác nhận.`);
+            needsConfirm = true;
+        }
+        if (otherNames.length) {
+            warnings.push(`Ca do '${leader}' dẫn có cán bộ tổ khác đi kèm: ${otherNames.map(([n, ok]) => `${n} (${TEAMS[ok].label})`).join(', ')} — cần xác nhận ca phối hợp.`);
+            needsConfirm = true;
+        }
+        return { included: true, warnings, needsConfirm };
+    }
+    if (!leaderTeams.length) {
+        if (teamNames.length) {
+            warnings.push(`Ca do '${leader}' dẫn (Tổ trưởng không thuộc danh sách tổ) có cán bộ ${TEAMS[teamKey].label} tham gia: ${teamNames.join(', ')} — tạm giữ ca, cần xác nhận điều động.`);
+            return { included: true, warnings, needsConfirm: true };
+        }
+        return { included: false, warnings: [], needsConfirm: false };
+    }
+    if (teamNames.length) {
+        warnings.push(`Ca do '${leader}' dẫn (${leaderTeams.map(k => TEAMS[k].label).join('/')}) có cán bộ ${TEAMS[teamKey].label} đi kèm: ${teamNames.join(', ')} — không đưa vào kế hoạch tổ, cần kiểm tra điều động.`);
+    }
+    return { included: false, warnings, needsConfirm: false };
+}
+
+// Bóc toàn bộ ca trong KH tổng (không lọc theo tổ) — dùng cho kiểm tra/đối chiếu.
+function extractShiftInventory(allRuns) {
+    allRuns = fixSplitToHeaders(allRuns);
+    const days = findDayRuns(allRuns);
+    const starts = dayStartIndices(allRuns, days);
+    return days.map((d, i) => {
+        const a = starts[i];
+        if (a === null || a === undefined) return { day: d.name, date: d.date, shifts: [] };
+        const b = (i + 1 < days.length && starts[i + 1] !== null && starts[i + 1] !== undefined) ? starts[i + 1] : allRuns.length;
+        return { day: d.name, date: d.date, shifts: extractShiftSlices(allRuns, a, b) };
+    });
+}
+
+function processScheduleFromRuns(allRuns, docMetadata, teamKey = currentTeamKey, roster = null) {
+    if (!docMetadata) docMetadata = {};
+    if (!roster) roster = (typeof officersByTeam !== 'undefined' && officersByTeam[teamKey]) ? officersByTeam[teamKey] : getTeam(teamKey).defaultOfficers;
+    allRuns = fixSplitToHeaders(allRuns);
+    const days = findDayRuns(allRuns);
+
+    // Neo ngày tháng
+    if (days.length && !docMetadata.startDate) {
+        for (const di of days) {
             if (di.date) {
-                const [d, m, y] = di.date.split('/').map(Number);
-                const dayDate = new Date(y, m - 1, d);
-                docMetadata.startDate = new Date(dayDate.getTime() - di.dayIndex * 24 * 60 * 60 * 1000);
+                const [dd, mm, yy] = di.date.split('/').map(Number);
+                docMetadata.startDate = new Date(yy, mm - 1, dd - di.dayIndex);
                 break;
             }
         }
     }
-
-    // Ensure all 7 days have valid dates
-    dayIndices.forEach(di => {
+    days.forEach(di => {
         if (!di.date && docMetadata.startDate) {
             di.date = formatCalculatedDate(docMetadata.startDate, di.dayIndex);
         }
     });
-
-    // Auto sync docMetadata.headerDate and docMetadata.dateRange if not extracted from Page 1
-    if (dayIndices.length > 0 && dayIndices[0].date) {
-        const [mD, mM, mY] = dayIndices[0].date.split('/').map(Number);
-        const lastIdx = dayIndices.length - 1;
-        const lastDate = dayIndices[lastIdx].date || formatCalculatedDate(docMetadata.startDate, lastIdx);
-
-        if (!docMetadata.dateRange) {
-            docMetadata.dateRange = `(Từ ngày ${dayIndices[0].date} đến ngày ${lastDate})`;
-        }
+    if (days.length && days[0].date) {
+        if (!docMetadata.dateRange) docMetadata.dateRange = `(Từ ngày ${days[0].date} đến ngày ${days[days.length - 1].date})`;
+        const [mD, mM, mY] = days[0].date.split('/').map(Number);
         if (!docMetadata.headerDate) {
-            docMetadata.headerDate = `Vĩnh Long, ngày ${mD.toString().padStart(2, '0')} tháng ${mM.toString().padStart(2, '0')} năm ${mY}`;
+            docMetadata.headerDate = `Vĩnh Long, ngày ${String(mD).padStart(2, '0')} tháng ${String(mM).padStart(2, '0')} năm ${mY}`;
         }
     }
 
-    // Final safety fallbacks
-    if (!docMetadata.headerDate) docMetadata.headerDate = "Vĩnh Long, ngày 28 tháng 9 năm 2026";
-    if (!docMetadata.dateRange) docMetadata.dateRange = "(Từ ngày 28/9/2026 đến ngày 04/10/2026)";
-
+    const warnings = [];
     const parsedDays = [];
-
-    for (let i = 0; i < dayIndices.length; i++) {
-        const dInfo = dayIndices[i];
-        const nextStart = (i + 1 < dayIndices.length) ? dayIndices[i + 1].startIdx : allRuns.length;
-        const dayRuns = allRuns.slice(dInfo.startIdx, nextStart);
-
-        const toStarts = [];
-        for (let j = 0; j < dayRuns.length; j++) {
-            const r = dayRuns[j];
-            const t = r.text.trim();
-            if (t.includes("Tổ Cảnh sát") || t.includes("Tổ CSGT")) continue;
-
-            const m = t.match(/^Tổ\s*(\d+)(?:\s+(\d+))?/i);
-            if (m) {
-                let toNum = m[2] ? (m[1] + m[2]) : m[1];
-                if (!m[2] && j + 1 < dayRuns.length && /^\d+$/.test(dayRuns[j+1].text.trim())) {
-                    if (Math.abs(dayRuns[j+1].y - r.y) < 4) {
-                        toNum = m[1] + dayRuns[j+1].text.trim();
-                    }
-                }
-                toStarts.push({ idx: j, name: `Tổ ${toNum}` });
-            } else if (t.toLowerCase() === 'tổ' && j + 1 < dayRuns.length && /^\d+$/.test(dayRuns[j+1].text.trim())) {
-                toStarts.push({ idx: j, name: `Tổ ${dayRuns[j+1].text.trim()}` });
-            }
+    const starts = dayStartIndices(allRuns, days);
+    days.forEach((dInfo, i) => {
+        const a = starts[i];
+        if (a === null || a === undefined) {
+            parsedDays.push({ day: dInfo.name, date: dInfo.date, tvTos: [] });
+            return;
         }
-
+        const b = (i + 1 < days.length && starts[i + 1] !== null && starts[i + 1] !== undefined) ? starts[i + 1] : allRuns.length;
+        const shifts = extractShiftSlices(allRuns, a, b);
         const tvTos = [];
-
-        for (let k = 0; k < toStarts.length; k++) {
-            const toItem = toStarts[k];
-            const nextIdx = (k + 1 < toStarts.length) ? toStarts[k + 1].idx : dayRuns.length;
-            const toRuns = dayRuns.slice(toItem.idx, nextIdx);
-
-            const colRuns = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
-            for (const r of toRuns) {
-                if (r.p >= 2 && r.y > 540 && /^\d+$/.test(r.text)) continue;
-                if (r.text.includes("2. Thực hiện yêu cầu")) break;
-                colRuns[r.col].push(r);
+        shifts.forEach(raw => {
+            const c2Lines = cleanShiftLines(buildLines(raw.cols[2], 2.0).map(l => joinRunsWithSpaces(l.runs)));
+            const entries = parseOfficerEntries(c2Lines).map(e => ({ name: e.name, role: e.role }));
+            const cls = classifyShiftForTeam(entries, teamKey, roster);
+            cls.warnings.forEach(w => warnings.push(`[${dInfo.name} — ${raw.toName}] ${w}`));
+            if (!cls.included) return;
+            const col2Full = deglueWords(c2Lines.join(' '));
+            let matched = matchOfficersForTeam(col2Full, teamKey, roster);
+            const leader = shiftLeader(entries);
+            if (leader) {
+                const stdLeader = matchNameToRoster(leader, roster);
+                if (stdLeader && !matched.includes(stdLeader)) matched = [stdLeader, ...matched];
             }
+            if (!matched.length && leader) matched = [leader];
+            const rendered = renderCol2Entries(c2Lines, roster, raw.toName);
+            const outCol2 = rendered ? rendered.lines : c2Lines;
+            tvTos.push({
+                toName: raw.toName,
+                matchedOfficers: matched,
+                col1Lines: cleanShiftLines(buildLines(raw.cols[1], 2.0).map(l => joinRunsWithSpaces(l.runs))),
+                col2Lines: outCol2,
+                col3Lines: cleanShiftLines(buildLines(raw.cols[3], 2.0).map(l => joinRunsWithSpaces(l.runs))),
+                col4Lines: cleanShiftLines(buildLines(raw.cols[4], 2.0).map(l => joinRunsWithSpaces(l.runs))),
+                col5Lines: cleanShiftLines(buildLines(raw.cols[5], 2.0).map(l => joinRunsWithSpaces(l.runs))),
+                col6Lines: cleanShiftLines(buildLines(raw.cols[6], 2.0).map(l => joinRunsWithSpaces(l.runs))),
+                source: { page: raw.srcPage, y: raw.srcY, toName: raw.toName },
+                needsConfirm: cls.needsConfirm
+            });
+        });
 
-            const col1Lines = groupRunsToLines(colRuns[1]);
-            const col2Lines = groupRunsToLines(colRuns[2]);
-            const col3Lines = groupRunsToLines(colRuns[3]);
-            const col4Lines = groupRunsToLines(colRuns[4]);
-            const col5Lines = groupRunsToLines(colRuns[5]);
-            const col6Lines = groupRunsToLines(colRuns[6]);
-
-            const col2Str = deglueWords(col2Lines.join(' '));
-            const matchedOfficers = matchOfficersForTeam(col2Str, teamKey, roster);
-
-            if (matchedOfficers.length > 0) {
-                const rendered = renderCol2Entries(col2Lines, roster, toItem.name);
-                const outCol2Lines = rendered ? rendered.lines : col2Lines;
-                tvTos.push({
-                    toName: toItem.name,
-                    matchedOfficers: matchedOfficers,
-                    col1Lines: col1Lines,
-                    col2Lines: outCol2Lines,
-                    col3Lines: col3Lines,
-                    col4Lines: col4Lines,
-                    col5Lines: col5Lines,
-                    col6Lines: col6Lines
-                });
-            }
-        }
-
-        // Renumber shifts for this day sequentially: Tổ 1, Tổ 2, ...
+        // Đánh số lại ca theo ngày: Tổ 1, Tổ 2...
         tvTos.forEach((tItem, shiftIdx) => {
-            const shiftNum = shiftIdx + 1;
-            const newToName = `Tổ ${shiftNum}`;
+            const newToName = `Tổ ${shiftIdx + 1}`;
             tItem.toName = newToName;
-
             let foundToHeader = false;
             for (let lIdx = 0; lIdx < tItem.col2Lines.length; lIdx++) {
                 const l = tItem.col2Lines[lIdx].trim();
@@ -1678,19 +1869,18 @@ function parseWeeklyScheduleFromRuns(allRuns, docMetadata, teamKey = currentTeam
                     break;
                 }
             }
-            if (!foundToHeader) {
-                tItem.col2Lines.unshift(newToName);
-            }
+            if (!foundToHeader) tItem.col2Lines.unshift(newToName);
         });
 
-        parsedDays.push({
-            day: dInfo.day,
-            date: dInfo.date,
-            tvTos: tvTos
-        });
-    }
+        parsedDays.push({ day: dInfo.name, date: dInfo.date, tvTos });
+    });
 
+    docMetadata.warnings = Array.from(new Set(warnings));
     return parsedDays;
+}
+
+function parseWeeklyScheduleFromRuns(allRuns, docMetadata, teamKey = currentTeamKey, roster = null) {
+    return processScheduleFromRuns(allRuns, docMetadata, teamKey, roster);
 }
 
 function escapeRegExp(string) {
@@ -1803,11 +1993,47 @@ function fillDocumentSection(section, schedule, teamLabel) {
     if (banner && teamLabel) banner.innerText = `Kế hoạch ${teamLabel}`;
 
     if (currentDocMetadata) {
-        if (currentDocMetadata.agencyDept) setIn('doc-agency-dept', currentDocMetadata.agencyDept);
-        if (currentDocMetadata.agencyTeam) setIn('doc-agency-team', currentDocMetadata.agencyTeam);
-        if (currentDocMetadata.headerDate) setIn('doc-header-date', currentDocMetadata.headerDate);
-        if (currentDocMetadata.title) setIn('doc-title', currentDocMetadata.title);
-        if (currentDocMetadata.dateRange) setIn('doc-date-range', currentDocMetadata.dateRange);
+        const md = currentDocMetadata;
+        if (md.agencyDept) setIn('doc-agency-dept', md.agencyDept);
+        if (md.agencyTeam) setIn('doc-agency-team', md.agencyTeam);
+        if (md.headerDate) setIn('doc-header-date', md.headerDate);
+        if (md.title) setIn('doc-title', md.title);
+        if (md.dateRange) setIn('doc-date-range', md.dateRange);
+        setIn('doc-form-code', md.formCode || '');
+        setIn('doc-form-note', md.formNote || '');
+        const introEl = section.querySelector('.doc-intro');
+        if (introEl) introEl.innerText = md.introText || '';
+        const afterEl = section.querySelector('.doc-after-table');
+        if (afterEl) {
+            afterEl.innerHTML = '';
+            const addP = (text, cls = '') => {
+                if (!text) return;
+                const p = document.createElement('div');
+                if (cls) p.className = cls;
+                p.innerText = text;
+                afterEl.appendChild(p);
+            };
+            addP(md.section2Heading || '', 'font-bold');
+            addP(md.section2Text || '');
+            if (md.signerLanhDao || md.signerDoiTruong || md.signerLanhDaoTitle || md.signerDoiTruongTitle) {
+                const signWrap = document.createElement('div');
+                signWrap.className = 'grid grid-cols-2 gap-4 text-center mt-3';
+                const mkSign = (titles, name) => {
+                    const c = document.createElement('div');
+                    (titles || '').split('\n').filter(Boolean).forEach(t => {
+                        const d = document.createElement('div'); d.className = 'font-bold'; d.innerText = t; c.appendChild(d);
+                    });
+                    for (let i = 0; i < 4; i++) c.appendChild(document.createElement('div'));
+                    if (name) { const d = document.createElement('div'); d.className = 'font-bold'; d.innerText = name; c.appendChild(d); }
+                    return c;
+                };
+                signWrap.appendChild(mkSign(md.signerLanhDaoTitle, md.signerLanhDao));
+                signWrap.appendChild(mkSign(md.signerDoiTruongTitle, md.signerDoiTruong));
+                afterEl.appendChild(signWrap);
+            }
+            const nnLines = (md.noiNhan || '').split('\n').filter(Boolean);
+            nnLines.forEach((ln, i) => addP(ln, i === 0 ? 'italic' : ''));
+        }
     }
 
     return totalShifts;
@@ -1830,6 +2056,9 @@ function renderScheduleTable() {
     const totalShifts = fillDocumentSection(section, parsedSchedule, null);
     statTotalShiftsBadge.innerText = `Đã tách ${totalShifts} ca ${getTeam().label}`;
     statDaysBadge.innerText = `Đủ 7 ngày từ Thứ Hai đến Chủ Nhật`;
+    clearVerificationPanel();
+    renderClassificationPanel(parsedSchedule, getTeam().label);
+    if ((currentDocMetadata.warnings || []).length > 0) showCheckPanel();
 }
 
 function isHeaderLine(l) {
@@ -1912,6 +2141,508 @@ function renderCol6LinesHtml(lines) {
         return `<div>${escapeHtml(l)}</div>`;
     }).join('');
 }
+
+
+// ============================================================================
+// TỰ KIỂM TRA SAU KHI XUẤT WORD: đối chiếu trực tiếp nội dung document.xml của
+// file .docx vừa tạo với dữ liệu bóc từ KH tổng (PDF) theo 8 trường.
+// ============================================================================
+
+const VERIFY_FIELDS = [
+    ["date", "Ngày, tháng"],
+    ["personnel", "Thành phần CBCS"],
+    ["coordination", "Lực lượng phối hợp"],
+    ["time", "Thời gian"],
+    ["route_chainage", "Tuyến, địa bàn, lý trình"],
+    ["form", "Hình thức TTKS"],
+    ["duties", "Nhiệm vụ, chuyên đề"],
+    ["equipment", "Phương tiện, thiết bị kỹ thuật"]
+];
+
+function normVerifText(t) {
+    if (!t) return '';
+    let s = String(t).replace(/\u00a0/g, ' ');
+    s = s.replace(/\s+/g, ' ').trim();
+    s = s.replace(/\s*:\s*/g, ': ').trim();
+    return s;
+}
+
+function normVerifLines(lines) {
+    return (lines || []).map(l => normVerifText(l)).filter(Boolean);
+}
+
+function verifChainageTokens(text) {
+    const out = [];
+    const re = /(?<![A-Za-z0-9])(\d+)\s*\+\s*(\d+)/g;
+    let m;
+    const s = normVerifText(text);
+    while ((m = re.exec(s)) !== null) out.push(`${m[1]}+${m[2]}`);
+    return out;
+}
+
+function verifTimeTokens(text) {
+    const out = [];
+    const re = /(\d{1,2})h(\d{2})\s*[-–—]\s*(\d{1,2})h(\d{2})/g;
+    let m;
+    const s = normVerifText(text);
+    while ((m = re.exec(s)) !== null) out.push(`${String(parseInt(m[1], 10)).padStart(2, '0')}h${m[2]}-${String(parseInt(m[3], 10)).padStart(2, '0')}h${m[4]}`);
+    return out;
+}
+
+function splitCol4Sections(lines) {
+    const headings = [], tuyen = [], times = [];
+    let cur = null;
+    (lines || []).forEach(raw => {
+        const l = normVerifText(raw);
+        if (!l) return;
+        if (l.startsWith('*') || /^\d+\.\s/.test(l)) {
+            headings.push(l.replace(/:+$/, '').trim());
+            cur = null;
+            return;
+        }
+        const m = l.match(/^-\s*([^:]{2,40}):\s*(.*)$/);
+        if (m) {
+            const key = normVerifText(m[1]).toLowerCase();
+            if (key.startsWith('tuyến')) { cur = 'tuyen'; tuyen.push(m[2]); return; }
+            if (key.startsWith('thời gian')) { cur = 'time'; times.push(m[2]); return; }
+            cur = null;
+            return;
+        }
+        if (cur === 'tuyen') tuyen.push(l);
+        else if (cur === 'time') times.push(l);
+    });
+    return { headings, tuyen: normVerifText(tuyen.join(' ')), times: normVerifText(times.join(' ')) };
+}
+
+function decodeXmlEntities(s) {
+    return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+}
+
+// Đọc document.xml do chính phần mềm tạo ra (OpenXML phẳng, không lồng bảng) -> paragraphs + tables
+function parseDocxXmlString(xml) {
+    const paragraphs = [];
+    const tables = [];
+    const readRuns = (pXml) => {
+        const runs = [];
+        const rRe = /<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g;
+        let m;
+        while ((m = rRe.exec(pXml)) !== null) {
+            const body = m[1];
+            const sup = /<w:vertAlign\s+w:val="superscript"\s*\/>/.test(body);
+            let txt = '';
+            const tRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g;
+            let mt;
+            while ((mt = tRe.exec(body)) !== null) txt += decodeXmlEntities(mt[1]);
+            runs.push({ text: txt, sup });
+        }
+        return runs;
+    };
+    const bodyMatch = xml.match(/<w:body>([\s\S]*)<\/w:body>/);
+    const body = bodyMatch ? bodyMatch[1] : xml;
+    const topRe = /<w:tbl>[\s\S]*?<\/w:tbl>|<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g;
+    let tm;
+    while ((tm = topRe.exec(body)) !== null) {
+        const chunk = tm[0];
+        if (!chunk.startsWith('<w:tbl>')) {
+            paragraphs.push(readRuns(chunk).map(r => r.text).join(''));
+            continue;
+        }
+        const rows = [];
+        const trRe = /<w:tr>([\s\S]*?)<\/w:tr>/g;
+        let rm;
+        while ((rm = trRe.exec(chunk)) !== null) {
+            const cells = [];
+            const tcRe = /<w:tc>([\s\S]*?)<\/w:tc>/g;
+            let cm;
+            while ((cm = tcRe.exec(rm[1])) !== null) {
+                const tcBody = cm[1];
+                let vmerge = null;
+                const tcPrM = tcBody.match(/<w:tcPr>([\s\S]*?)<\/w:tcPr>/);
+                if (tcPrM) {
+                    const vm = tcPrM[1].match(/<w:vMerge(?:\s+w:val="([^"]*)")?\s*\/>/);
+                    if (vm) vmerge = vm[1] || 'continue';
+                }
+                const paras = [];
+                const pRe = /<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>/g;
+                let pm;
+                while ((pm = pRe.exec(tcBody)) !== null) paras.push(readRuns(pm[1]));
+                cells.push({ paras, vmerge });
+            }
+            rows.push(cells);
+        }
+        tables.push(rows);
+    }
+    return { paragraphs, tables };
+}
+
+function findScheduleTableParsed(tables) {
+    for (const rows of tables) {
+        if (!rows || rows.length < 2) continue;
+        const headTxt = rows[1].map(c => c.paras.map(p => p.map(r => r.text).join('')).join(' ')).join(' ');
+        if (headTxt.includes('Ngày') && (headTxt.includes('Hình thức') || headTxt.includes('Tổ Cảnh sát'))) return rows;
+    }
+    return null;
+}
+
+function extractExportedShifts(parsedDoc) {
+    const table = findScheduleTableParsed(parsedDoc.tables || []);
+    if (!table) return null;
+    const out = [];
+    let curDay = '', curDate = '';
+    for (const cells of table.slice(2)) {
+        if (!cells || cells.length < 6) continue;
+        const c0 = cells[0];
+        if (c0.vmerge === 'restart') {
+            const txts = c0.paras.map(p => normVerifText(p.map(r => r.text).join(''))).filter(Boolean);
+            curDay = txts[0] || '';
+            curDate = txts[1] || '';
+        }
+        const cellLines = c => c.paras.map(p => normVerifText(p.map(r => r.text).join(''))).filter(Boolean);
+        out.push({
+            day: curDay, date: curDate,
+            col2: cellLines(cells[1]),
+            col3: cellLines(cells[2]),
+            col4: cellLines(cells[3]),
+            col4Runs: cells[3].paras,
+            col5: cellLines(cells[4]),
+            col6: cellLines(cells[5])
+        });
+    }
+    return out;
+}
+
+function allKnownRoster(roster) {
+    const known = [];
+    Object.keys(TEAMS).forEach(k => {
+        TEAMS[k].defaultOfficers.forEach(o => { if (!known.includes(o)) known.push(o); });
+    });
+    const cross = getCrossTeamRosters();
+    Object.keys(cross).forEach(k => cross[k].forEach(o => { if (!known.includes(o)) known.push(o); }));
+    (roster || []).forEach(o => { if (!known.includes(o)) known.push(o); });
+    return known;
+}
+
+function canonVerifName(name, known) {
+    return matchNameToRoster(name, known) || normVerifText(name);
+}
+
+function buildExpectedShiftsFromRuns(allRuns, teamKey, roster) {
+    const inv = extractShiftInventory(allRuns);
+    const expDays = [];
+    inv.forEach(d => {
+        const shifts = [];
+        (d.shifts || []).forEach(raw => {
+            const linesOf = ci => cleanShiftLines(buildLines(raw.cols[ci], 2.0).map(l => joinRunsWithSpaces(l.runs)));
+            const c2Lines = linesOf(2);
+            const entries = parseOfficerEntries(c2Lines).map(e => ({ name: e.name, role: e.role }));
+            const cls = classifyShiftForTeam(entries, teamKey, roster);
+            if (!cls.included) return;
+            const s3 = linesOf(3);
+            const s4 = linesOf(4);
+            const s5 = linesOf(5);
+            const s6 = linesOf(6);
+            const raw4 = buildLines(raw.cols[4], 2.0).map(l => joinRunsWithSpaces(l.runs)).join(' ');
+            const rendered = renderCol2Entries(c2Lines, roster, raw.toName);
+            const expCol2 = rendered ? rendered.lines : c2Lines;
+            shifts.push({
+                source: raw, day: d.day, date: d.date, entries,
+                col2: normVerifLines(expCol2),
+                col3: normVerifLines(s3),
+                col4: normVerifLines(s4),
+                col5: normVerifLines(s5),
+                col6: normVerifLines(s6),
+                rawChainage: verifChainageTokens(raw4)
+            });
+        });
+        shifts.forEach((sh, idx) => {
+            if (sh.col2.length) sh.col2[0] = `Tổ ${idx + 1}`;
+            else sh.col2 = [`Tổ ${idx + 1}`];
+        });
+        if (shifts.length) expDays.push({ day: d.day, date: d.date, shifts });
+    });
+    return expDays;
+}
+
+function verifyShiftPair(exp, got, rowIdxInDay, known, fields) {
+    const addIssue = (fieldKey, msg) => fields[fieldKey].issues.push(msg);
+    const dayLabel = exp.day;
+
+    if (normVerifText(got.day) !== normVerifText(exp.day) || normVerifText(got.date) !== normVerifText(exp.date)) {
+        addIssue('date', `${dayLabel} ca #${rowIdxInDay}: ngày xuất '${got.day} ${got.date}' khác KH tổng '${exp.day} ${exp.date}'`);
+    }
+
+    const gotEntries = parseOfficerEntries(got.col2);
+    const gotNames = gotEntries.map(e => canonVerifName(e.name, known));
+    const gotRoles = gotEntries.map(e => normVerifText(e.role));
+    const expNames = exp.entries.map(e => canonVerifName(e.name, known));
+    const expRoles = exp.entries.map(e => normVerifText(e.role));
+    if (gotNames.join('|') !== expNames.join('|') || gotRoles.join('|') !== expRoles.join('|')) {
+        addIssue('personnel', `${dayLabel} ca #${rowIdxInDay}: thành phần CBCS xuất (${gotNames.length} người) khác KH tổng (${expNames.length} người)`);
+    } else {
+        const head = got.col2[0] || '';
+        if (!new RegExp(`^Tổ\\s+${rowIdxInDay}$`).test(head)) {
+            addIssue('personnel', `${dayLabel} ca #${rowIdxInDay}: tiêu đề ca xuất '${head}' không đúng thứ tự 'Tổ ${rowIdxInDay}'`);
+        }
+    }
+
+    if (got.col3.join('\n') !== exp.col3.join('\n')) {
+        addIssue('coordination', `${dayLabel} ca #${rowIdxInDay}: lực lượng phối hợp khác KH tổng`);
+    }
+
+    const gotSec = splitCol4Sections(got.col4);
+    const expSec = splitCol4Sections(exp.col4);
+    if (verifTimeTokens(gotSec.times).join('|') !== verifTimeTokens(expSec.times).join('|') || normVerifText(gotSec.times) !== normVerifText(expSec.times)) {
+        addIssue('time', `${dayLabel} ca #${rowIdxInDay}: thời gian xuất '${gotSec.times}' khác KH tổng '${expSec.times}'`);
+    }
+    const gotChain = verifChainageTokens(got.col4.join(' '));
+    if (gotChain.join('|') !== exp.rawChainage.join('|')) {
+        addIssue('route_chainage', `${dayLabel} ca #${rowIdxInDay}: mốc lý trình xuất [${gotChain.join(', ')}] khác KH tổng [${exp.rawChainage.join(', ')}]`);
+    }
+    if (gotSec.tuyen !== expSec.tuyen) {
+        addIssue('route_chainage', `${dayLabel} ca #${rowIdxInDay}: tuyến/địa bàn xuất khác KH tổng`);
+    }
+    if (gotSec.headings.join('|') !== expSec.headings.join('|')) {
+        addIssue('form', `${dayLabel} ca #${rowIdxInDay}: hình thức TTKS xuất [${gotSec.headings.join(' / ')}] khác KH tổng [${expSec.headings.join(' / ')}]`);
+    }
+    if (got.col4.join('\n') !== exp.col4.join('\n')) {
+        addIssue('route_chainage', `${dayLabel} ca #${rowIdxInDay}: nội dung cột Hình thức tuần tra, kiểm soát khác KH tổng`);
+    }
+
+    // Số mét sau dấu '+' phải được giữ dưới dạng chỉ số trên trong XML
+    const supPlus = [];
+    (got.col4Runs || []).forEach(paraRuns => (paraRuns || []).forEach(r => { if (r.sup) supPlus.push(String(r.text || '').replace(/\s+/g, '')); }));
+    const neededPlus = gotChain.map(tok => tok.slice(tok.indexOf('+')));
+    if (neededPlus.length) {
+        const leftover = supPlus.slice();
+        for (const np of neededPlus) {
+            const i = leftover.indexOf(np);
+            if (i >= 0) leftover.splice(i, 1);
+            else { addIssue('route_chainage', `${dayLabel} ca #${rowIdxInDay}: số mét '${np}' không được giữ dưới dạng chỉ số trên`); break; }
+        }
+    }
+
+    if (got.col5.join('\n') !== exp.col5.join('\n')) {
+        addIssue('duties', `${dayLabel} ca #${rowIdxInDay}: nhiệm vụ/chuyên đề khác KH tổng`);
+    }
+    const reItem = /^\((\d+)\)/gm;
+    const gotItems = (got.col5.join(' ').match(reItem) || []).join(',');
+    const expItems = (exp.col5.join(' ').match(reItem) || []).join(',');
+    if (gotItems !== expItems) {
+        addIssue('duties', `${dayLabel} ca #${rowIdxInDay}: số chuyên đề xuất khác KH tổng`);
+    }
+
+    if (got.col6.join('\n') !== exp.col6.join('\n')) {
+        addIssue('equipment', `${dayLabel} ca #${rowIdxInDay}: phương tiện/thiết bị kỹ thuật khác KH tổng`);
+    }
+}
+
+function verifyExportedDocxXml(documentXml, allRuns, docMetadata, teamKey, roster) {
+    if (!roster) roster = (officersByTeam && officersByTeam[teamKey]) ? officersByTeam[teamKey] : getTeam(teamKey).defaultOfficers;
+    if (!docMetadata) docMetadata = {};
+    const fields = {};
+    VERIFY_FIELDS.forEach(([k, lab]) => { fields[k] = { label: lab, checked: 0, issues: [] }; });
+    const report = {
+        team: teamKey, teamLabel: getTeam(teamKey).label, ok: false,
+        shiftsExpected: 0, shiftsExported: 0, shiftsChecked: 0,
+        missing: [], extra: [], duplicates: [], sharedShifts: [],
+        fields, metaIssues: [], classificationWarnings: (docMetadata.warnings || []).slice()
+    };
+    const parsed = parseDocxXmlString(documentXml);
+    const gotShifts = extractExportedShifts(parsed);
+    if (!gotShifts) {
+        report.metaIssues.push("Không tìm thấy bảng Kế hoạch 6 cột trong file Word xuất ra.");
+        report.totalIssues = 1;
+        return report;
+    }
+    const expDays = buildExpectedShiftsFromRuns(allRuns, teamKey, roster);
+    const known = allKnownRoster(roster);
+    const expected = [];
+    expDays.forEach(d => d.shifts.forEach(sh => expected.push(sh)));
+    report.shiftsExpected = expected.length;
+    report.shiftsExported = gotShifts.length;
+
+    const cross = getCrossTeamRosters();
+    Object.keys(TEAMS).forEach(ok => {
+        if (ok === teamKey) return;
+        const otherRoster = (ok === teamKey) ? roster : (cross[ok] || TEAMS[ok].defaultOfficers);
+        expected.forEach(sh => {
+            const cls = classifyShiftForTeam(sh.entries, ok, otherRoster);
+            if (cls.included) report.sharedShifts.push(`${sh.day} — ${sh.source.toName} (${shiftLeader(sh.entries)}): xuất hiện ở cả ${getTeam(teamKey).label} và ${TEAMS[ok].label}`);
+        });
+    });
+
+    const expByDay = {};
+    expected.forEach(sh => { (expByDay[sh.day] = expByDay[sh.day] || []).push(sh); });
+    const gotByDay = {};
+    gotShifts.forEach(g => { const k = normVerifText(g.day); (gotByDay[k] = gotByDay[k] || []).push(g); });
+    Object.keys(expByDay).forEach(day => {
+        const exps = expByDay[day];
+        const gots = gotByDay[day] || [];
+        delete gotByDay[day];
+        if (gots.length < exps.length) {
+            exps.slice(gots.length).forEach(sh => report.missing.push(`${day} — ${sh.source.toName} (${shiftLeader(sh.entries)})`));
+        } else if (gots.length > exps.length) {
+            gots.slice(exps.length).forEach(g => report.extra.push(`${day} — dòng xuất thừa: ${g.col2.slice(0, 3).join(' / ')}`));
+        }
+        const n = Math.min(exps.length, gots.length);
+        for (let i = 0; i < n; i++) {
+            VERIFY_FIELDS.forEach(([k]) => { fields[k].checked++; });
+            verifyShiftPair(exps[i], gots[i], i + 1, known, fields);
+            report.shiftsChecked++;
+        }
+    });
+    Object.keys(gotByDay).forEach(day => {
+        gotByDay[day].forEach(g => report.extra.push(`${day} — dòng ngày không có trong KH tổng: ${g.col2.slice(0, 3).join(' / ')}`));
+    });
+
+    const sigOf = rec => `${normVerifText(rec.day)}|${(rec.col2 || []).join(' | ')}|${(rec.col4 || []).join(' | ')}`;
+    const countBy = arr => { const m = new Map(); arr.forEach(x => m.set(x, (m.get(x) || 0) + 1)); return m; };
+    const gotSig = countBy(gotShifts.map(sigOf));
+    const expSig = countBy(expected.map(sigOf));
+    gotSig.forEach((cnt, sig) => {
+        if (cnt > (expSig.get(sig) || 0)) {
+            const parts = sig.split('|');
+            report.duplicates.push(`${parts[0]} — ca bị xuất lặp ${cnt} lần: ${parts.slice(1, 3).join(' / ')}`);
+        }
+    });
+
+    // Đối chiếu siêu dữ liệu / thể thức
+    const chunks = [];
+    (parsed.paragraphs || []).forEach(p => chunks.push(p));
+    (parsed.tables || []).forEach(tbl => tbl.forEach(row => row.forEach(cell => cell.paras.forEach(pr => chunks.push(pr.map(r => r.text).join(''))))));
+    const allText = normVerifText(chunks.join(' '));
+    const metaChecks = [
+        ['formCode', 'Mã biểu mẫu'],
+        ['formNote', 'Ghi chú biểu mẫu'],
+        ['agencyDept', 'Tên cơ quan'],
+        ['agencyTeam', 'Tên đội'],
+        ['headerDate', 'Ngày ban hành'],
+        ['title', 'Tiêu đề'],
+        ['dateRange', 'Khoảng thời gian'],
+        ['introText', 'Căn cứ (mục 1)'],
+        ['section2Heading', 'Tiêu đề mục 2'],
+        ['section2Text', 'Nội dung mục 2'],
+        ['signerLanhDaoTitle', 'Chức vụ lãnh đạo'],
+        ['signerLanhDao', 'Người ký lãnh đạo'],
+        ['signerDoiTruongTitle', 'Chức vụ đội trưởng'],
+        ['signerDoiTruong', 'Người ký đội trưởng']
+    ];
+    metaChecks.forEach(([key, label]) => {
+        const val = normVerifText(docMetadata[key] || '');
+        if (!val) return;
+        if (!allText.includes(val)) report.metaIssues.push(`Thiếu/sai ${label}: '${val.slice(0, 80)}' không có trong file Word xuất ra`);
+    });
+    if (normVerifText(docMetadata.noiNhan || '') && !allText.includes('Nơi nhận')) {
+        report.metaIssues.push("Thiếu mục 'Nơi nhận' trong file Word xuất ra");
+    }
+
+    report.totalIssues = Object.keys(fields).reduce((n, k) => n + fields[k].issues.length, 0)
+        + report.missing.length + report.extra.length + report.duplicates.length + report.metaIssues.length;
+    report.ok = report.totalIssues === 0 && report.shiftsExpected === report.shiftsExported && report.shiftsChecked === report.shiftsExpected;
+    return report;
+}
+
+function formatVerificationReport(report) {
+    const lines = [];
+    const teamLabel = report.teamLabel || '';
+    if (report.ok) {
+        lines.push(`Tự kiểm tra file Word với KH tổng (${teamLabel}): ${report.shiftsChecked}/${report.shiftsExpected} ca khớp đủ 8 trường.`);
+    } else {
+        lines.push(`Tự kiểm tra file Word với KH tổng (${teamLabel}): ${report.shiftsChecked}/${report.shiftsExpected} ca đã đối chiếu, CÒN ${report.totalIssues || 0} sai lệch chưa xác nhận!`);
+    }
+    VERIFY_FIELDS.forEach(([k, lab]) => {
+        const f = report.fields[k] || { issues: [], checked: 0 };
+        lines.push(`- ${lab}: ${f.issues.length === 0 ? 'khớp' : f.issues.length + ' lỗi'} (${f.checked} ca)`);
+    });
+    if (report.missing.length) lines.push('- Ca thiếu: ' + report.missing.join('; '));
+    if (report.extra.length) lines.push('- Dòng thừa: ' + report.extra.join('; '));
+    if (report.duplicates.length) lines.push('- Ca trùng: ' + report.duplicates.join('; '));
+    if (report.sharedShifts.length) lines.push('- Ca xuất hiện ở nhiều tổ: ' + report.sharedShifts.join('; '));
+    VERIFY_FIELDS.forEach(([k, lab]) => {
+        (report.fields[k].issues || []).forEach(msg => lines.push(`- [${lab}] ${msg}`));
+    });
+    (report.metaIssues || []).forEach(msg => lines.push(`- [Thể thức] ${msg}`));
+    return lines.join('\n');
+}
+
+function renderVerificationPanel(report, prefix = '') {
+    const panel = document.getElementById('check-verification');
+    if (!panel) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'mb-2';
+    const title = document.createElement('div');
+    title.className = report.ok ? 'text-sm font-bold text-emerald-800' : 'text-sm font-bold text-red-800';
+    title.innerText = (prefix ? prefix + ': ' : '') + (report.ok
+        ? `Đã kiểm tra file Word vừa xuất với KH tổng: ${report.shiftsChecked}/${report.shiftsExpected} ca khớp đủ 8 trường.`
+        : `File Word vừa xuất CHƯA khớp hoàn toàn với KH tổng: ${report.shiftsChecked}/${report.shiftsExpected} ca đã đối chiếu, còn ${report.totalIssues || 0} sai lệch chưa xác nhận.`);
+    wrap.appendChild(title);
+    const detail = document.createElement('pre');
+    detail.className = 'mt-1 text-xs whitespace-pre-wrap max-h-56 overflow-auto ' + (report.ok ? 'text-slate-700' : 'text-red-800');
+    detail.innerText = formatVerificationReport(report);
+    wrap.appendChild(detail);
+    panel.appendChild(wrap);
+}
+
+function clearVerificationPanel() {
+    const panel = document.getElementById('check-verification');
+    if (panel) panel.innerHTML = '';
+}
+
+function renderAllClassificationPanel() {
+    const panel = document.getElementById('check-classification');
+    if (!panel) return;
+    panel.innerHTML = '';
+    const all = window._allTeamsSchedule || {};
+    const lines = [];
+    (currentDocMetadata && currentDocMetadata.warnings ? currentDocMetadata.warnings : []).forEach(w => lines.push('- ' + w));
+    Object.keys(TEAMS).forEach(k => {
+        (all[k] || []).forEach(day => (day.tvTos || []).forEach((sh, i) => {
+            if (sh.needsConfirm) lines.push(`- ${TEAMS[k].label}: ${day.day} — Tổ ${i + 1} (${sh.matchedOfficers.join(', ')}): ca tạm giữ cần xác nhận`);
+        }));
+    });
+    if (!lines.length) return;
+    const title = document.createElement('div');
+    title.className = 'text-sm font-bold text-amber-800';
+    title.innerText = 'Cảnh báo phân loại ca: cần xác nhận trước khi dùng chính thức';
+    panel.appendChild(title);
+    const pre = document.createElement('pre');
+    pre.className = 'mt-1 text-xs whitespace-pre-wrap text-amber-900';
+    pre.innerText = lines.join('\n');
+    panel.appendChild(pre);
+}
+
+function renderClassificationPanel(schedule, teamLabel) {
+    const panel = document.getElementById('check-classification');
+    if (!panel) return;
+    const warnings = (currentDocMetadata && currentDocMetadata.warnings) ? currentDocMetadata.warnings.slice() : [];
+    const pending = [];
+    (schedule || []).forEach(day => (day.tvTos || []).forEach((sh, i) => {
+        if (sh.needsConfirm) pending.push(`${day.day} — Tổ ${i + 1} (${sh.matchedOfficers.join(', ')})`);
+    }));
+    panel.innerHTML = '';
+    const hasContent = warnings.length > 0 || pending.length > 0;
+    const box = document.getElementById('check-panel');
+    const verifEl = document.getElementById('check-verification');
+    if (box) box.classList.toggle('hidden', !hasContent && !(verifEl && verifEl.innerHTML.trim()));
+    if (!hasContent) return;
+    const title = document.createElement('div');
+    title.className = 'text-sm font-bold text-amber-800';
+    title.innerText = `Cảnh báo phân loại ca${teamLabel ? ' — ' + teamLabel : ''}: cần xác nhận trước khi dùng chính thức`;
+    panel.appendChild(title);
+    const pre = document.createElement('pre');
+    pre.className = 'mt-1 text-xs whitespace-pre-wrap text-amber-900';
+    const lines = [];
+    warnings.forEach(w => lines.push('- ' + w));
+    if (pending.length) lines.push('- Ca tạm giữ cần xác nhận điều động/phối hợp: ' + pending.join('; '));
+    pre.innerText = lines.join('\n');
+    panel.appendChild(pre);
+}
+
+function showCheckPanel() {
+    const box = document.getElementById('check-panel');
+    if (box) box.classList.remove('hidden');
+}
+
 
 // Strict OpenXML Helpers for Word Document Export (Complies with ISO/IEC 29500 XSD Schema)
 function makeRPr(font = "Times New Roman", bold = false, italic = false, sz = 20, vertAlign = null) {
@@ -2089,23 +2820,51 @@ async function exportDocxFile(schedule, teamKey) {
             });
         });
 
-        // Extract dynamic metadata or use fallback
-        const agencyDept = currentDocMetadata?.agencyDept || "PHÒNG CẢNH SÁT GIAO THÔNG";
-        const agencyTeam = currentDocMetadata?.agencyTeam || "ĐỘI CẢNH SÁT GIAO THÔNG ĐƯỜNG BỘ";
-        const headerDate = currentDocMetadata?.headerDate || "Vĩnh Long, ngày 28 tháng 9 năm 2026";
-        const docTitle = currentDocMetadata?.title || "KẾ HOẠCH CÔNG TÁC TUẦN";
-        const dateRange = currentDocMetadata?.dateRange || "(Từ ngày 28/9/2026 đến ngày 04/10/2026)";
+        // Lấy siêu dữ liệu trích từ chính KH tổng (không dùng nội dung mẫu cứng)
+        const md = currentDocMetadata || {};
+        const agencyDept = md.agencyDept || "";
+        const agencyTeam = md.agencyTeam || "";
+        const headerDate = md.headerDate || "";
+        const docTitle = md.title || "";
+        const dateRange = md.dateRange || "";
+        const formCode = md.formCode || "";
+        const formNote = md.formNote || "";
+        const introText = md.introText || "";
+        const sec2Heading = md.section2Heading || "2. Thực hiện yêu cầu, nhiệm vụ khác của Trưởng phòng (nếu có):";
+        const sec2Text = md.section2Text || "";
+        const signerLD = md.signerLanhDao || "";
+        const signerDT = md.signerDoiTruong || "";
+        const signerLDTitles = (md.signerLanhDaoTitle || "").split('\n').map(x => x.trim()).filter(Boolean);
+        const signerDTTitles = (md.signerDoiTruongTitle || "").split('\n').map(x => x.trim()).filter(Boolean);
+        const noiNhanLines = (md.noiNhan || "").split('\n').map(x => x.trim()).filter(Boolean);
+        let introXml = '';
+        if (introText) {
+            introXml = `<w:p>${makePPr("left", 40, 0, 240)}<w:r>${makeRPr("Times New Roman", false, false, 22)}<w:t xml:space="preserve">${escapeXml(introText)}</w:t></w:r></w:p>`;
+        }
+        let afterTableXml = '';
+        if (sec2Heading || sec2Text) {
+            afterTableXml += `<w:p>${makePPr("left", 0, 40, 240)}<w:r>${makeRPr("Times New Roman", true, false, 22)}<w:t>${escapeXml(sec2Heading || "2. Thực hiện yêu cầu, nhiệm vụ khác của Trưởng phòng (nếu có):")}</w:t></w:r></w:p>`;
+            if (sec2Text) {
+                afterTableXml += `<w:p>${makePPr("justify", 40, 0, 240)}<w:r>${makeRPr("Times New Roman", false, false, 22)}<w:t xml:space="preserve">${escapeXml(sec2Text)}</w:t></w:r></w:p>`;
+            }
+        }
+        const signerTitleRuns = titles => titles.map(l => `<w:p>${makePPr("center", 0, 0, 240)}<w:r>${makeRPr("Times New Roman", true, false, 22)}<w:t>${escapeXml(l)}</w:t></w:r></w:p>`).join('');
+        if (signerLDTitles.length || signerDTTitles.length || signerLD || signerDT) {
+            const blanks = `<w:p>${makePPr("center", 0, 0, 240)}</w:p>`;
+            const leftCell = signerTitleRuns(signerLDTitles) + blanks + blanks + blanks + blanks + (signerLD ? `<w:p>${makePPr("center", 0, 0, 240)}<w:r>${makeRPr("Times New Roman", true, false, 22)}<w:t>${escapeXml(signerLD)}</w:t></w:r></w:p>` : '');
+            const rightCell = signerTitleRuns(signerDTTitles) + blanks + blanks + blanks + blanks + (signerDT ? `<w:p>${makePPr("center", 0, 0, 240)}<w:r>${makeRPr("Times New Roman", true, false, 22)}<w:t>${escapeXml(signerDT)}</w:t></w:r></w:p>` : '');
+            afterTableXml += `<w:tbl><w:tblPr><w:tblW w:w="15000" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="8000"/><w:gridCol w:w="7000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="8000" w:type="dxa"/></w:tcPr>${leftCell}</w:tc><w:tc><w:tcPr><w:tcW w:w="7000" w:type="dxa"/></w:tcPr>${rightCell}</w:tc></w:tr></w:tbl>`;
+        }
+        if (noiNhanLines.length) {
+            afterTableXml += noiNhanLines.map((ln, i) => `<w:p>${makePPr("left", 0, 0, 240)}<w:r>${makeRPr("Times New Roman", false, i === 0, 20)}<w:t>${escapeXml(ln)}</w:t></w:r></w:p>`).join('');
+        }
+        const formBlockXml = `<w:p>${makePPr("right", 30, 0, 200)}<w:r>${makeRPr("Times New Roman", true, false, 20)}<w:t>${escapeXml(formCode)}</w:t></w:r>${formNote ? `<w:r><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:br/></w:r><w:r>${makeRPr("Times New Roman", false, true, 16)}<w:t>${escapeXml(formNote)}</w:t></w:r>` : ''}</w:p>`;
 
         // 6. word/document.xml (Completely free of raw \n in <w:t>)
         const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <w:body>
-    <w:p>
-        ${makePPr("right", 30, 0, 200)}
-        <w:r>${makeRPr("Times New Roman", true, false, 20)}<w:t>Mẫu số 03/TT</w:t></w:r>
-        <w:r><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:br/></w:r>
-        <w:r>${makeRPr("Times New Roman", false, true, 16)}<w:t>(Kèm theo Thông tư số 14/2025/TT-BCA ngày 28/02/2025 của Bộ trưởng Bộ Công an)</w:t></w:r>
-    </w:p>
+    ${formBlockXml}
     <w:tbl>
         <w:tblPr>
             <w:tblW w:w="15000" w:type="dxa"/>
@@ -2140,6 +2899,7 @@ async function exportDocxFile(schedule, teamKey) {
         ${makePPr("center", 60, 0, 200)}
         <w:r>${makeRPr("Times New Roman", true, true, 22)}<w:t>${escapeXml(dateRange)}</w:t></w:r>
     </w:p>
+    ${introXml}
     <w:tbl>
         <w:tblPr>
             <w:tblW w:w="15000" w:type="dxa"/>
@@ -2163,12 +2923,33 @@ async function exportDocxFile(schedule, teamKey) {
         </w:tblGrid>
         ${tableRowsXml}
     </w:tbl>
+    ${afterTableXml}
     <w:sectPr>
         <w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>
         <w:pgMar w:top="720" w:bottom="720" w:left="900" w:right="900" w:header="360" w:footer="360"/>
     </w:sectPr>
   </w:body>
 </w:document>`;
+
+        // Tự kiểm tra file Word vừa tạo so với KH tổng (đọc trực tiếp document.xml)
+        let verifyReport = null;
+        try {
+            const verifyRuns = window._lastAllRuns || [];
+            if (verifyRuns.length && typeof verifyExportedDocxXml === 'function') {
+                verifyReport = verifyExportedDocxXml(documentXml, verifyRuns, md, teamKey, officersByTeam[teamKey] || getTeam(teamKey).defaultOfficers);
+                clearVerificationPanel();
+                showCheckPanel();
+                renderVerificationPanel(verifyReport, `Tổ ${getTeam(teamKey).label}`);
+                window._lastVerificationByTeam = window._lastVerificationByTeam || {};
+                window._lastVerificationByTeam[teamKey] = verifyReport;
+            }
+        } catch (vErr) {
+            console.error('Lỗi tự kiểm tra file Word:', vErr);
+            verifyReport = { ok: false, teamLabel: getTeam(teamKey).label, shiftsChecked: 0, shiftsExpected: 0, totalIssues: 1, fields: {}, missing: [], extra: [], duplicates: [], sharedShifts: [], metaIssues: ['Không chạy được bộ tự kiểm tra: ' + vErr.message], classificationWarnings: [] };
+            clearVerificationPanel();
+            showCheckPanel();
+            renderVerificationPanel(verifyReport, `Tổ ${getTeam(teamKey).label}`);
+        }
 
         zip.file('[Content_Types].xml', contentTypesXml);
         zip.file('_rels/.rels', rootRelsXml);
@@ -2187,10 +2968,12 @@ async function exportDocxFile(schedule, teamKey) {
         a.click();
         document.body.removeChild(a);
         setTimeout(() => URL.revokeObjectURL(url), 10000);
+        return verifyReport;
 
     } catch (err) {
         console.error(err);
         alert("Lỗi khi tạo file Word: " + err.message);
+        return null;
     }
 }
 

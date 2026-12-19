@@ -1328,6 +1328,9 @@ def make_rPr_xml(font="Times New Roman", bold=False, italic=False, sz=20, vert_a
 make_rPr = make_rPr_xml
 
 def make_pPr_xml(align="left", space_after=40, space_before=0, line_spacing=240):
+    # ST_Jc (ISO/IEC 29500-1 §17.18.44) chỉ nhận start/center/end/both/...; "justify" là giá trị
+    # KHÔNG hợp lệ (Word sẽ báo "Word experienced an error trying to open the file").
+    if align == "justify": align = "both"
     parts = [f'<w:spacing w:before="{space_before}" w:after="{space_after}" w:line="{line_spacing}" w:lineRule="auto"/>']
     if align != "left": parts.append(f'<w:jc w:val="{align}"/>')
     return f'<w:pPr>{"".join(parts)}</w:pPr>'
@@ -1349,8 +1352,8 @@ def make_tcPr_xml(width_dxa, v_merge=None, grid_span=None, shading=None, v_align
     if shading: parts.append(f'<w:shd w:val="clear" w:fill="{shading}"/>')
     parts.append('''<w:tcMar>
         <w:top w:w="40" w:type="dxa"/>
-        <w:bottom w:w="40" w:type="dxa"/>
         <w:left w:w="80" w:type="dxa"/>
+        <w:bottom w:w="40" w:type="dxa"/>
         <w:right w:w="80" w:type="dxa"/>
     </w:tcMar>''')
     if v_align: parts.append(f'<w:vAlign w:val="{v_align}"/>')
@@ -2026,14 +2029,14 @@ def export_docx(parsed_days, output_path, doc_meta=None):
     doc_meta.setdefault('signer_doitruong_title', '')
     doc_meta.setdefault('noi_nhan', '')
 
-    col_widths = [1250, 2250, 1250, 3600, 2900, 3788]
+    col_widths = [1300, 2200, 1300, 3600, 2900, 3700]
     table_rows_xml = []
 
     # Row 1: "Nội dung"
-    r1_tcPr = make_tcPr_xml(15038, grid_span=6, shading="D9E1F2", v_align="center", borders=True)
+    r1_tcPr = make_tcPr_xml(15000, grid_span=6, shading="D9E1F2", v_align="center", borders=True)
     r1_pPr = make_pPr_xml("center", 0, 0, 240)
     r1_rPr = make_rPr_xml("Times New Roman", True, False, 24)
-    table_rows_xml.append(f'<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr><w:tc>{r1_tcPr}<w:p>{r1_pPr}<w:r>{r1_rPr}<w:t>Nội dung</w:t></w:r></w:p></w:tc></w:tr>')
+    table_rows_xml.append(f'<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr><w:tc>{r1_tcPr}<w:p>{r1_pPr}<w:r>{r1_rPr}<w:t>Nội dung</w:t></w:r></w:p></w:tc></w:tr>')
 
     # Row 2: Headers
     headers = [
@@ -2049,7 +2052,7 @@ def export_docx(parsed_days, output_path, doc_meta=None):
         tcPr = make_tcPr_xml(w, shading="F2F2F2", v_align="center", borders=True)
         linesXml = "".join([f'<w:p>{make_pPr_xml("center", 20, 0, 240)}<w:r>{make_rPr_xml("Times New Roman", True, False, 20)}<w:t>{escape_xml(l)}</w:t></w:r></w:p>' for l in h_text.split('\n')])
         r2_tcs.append(f'<w:tc>{tcPr}{linesXml}</w:tc>')
-    table_rows_xml.append(f'<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>{"".join(r2_tcs)}</w:tr>')
+    table_rows_xml.append(f'<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>{"".join(r2_tcs)}</w:tr>')
 
     # Body Rows
     for day in parsed_days:
@@ -2288,7 +2291,7 @@ def export_docx(parsed_days, output_path, doc_meta=None):
     {after_table_xml}
     <w:sectPr>
         <w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>
-        <w:pgMar w:top="720" w:bottom="720" w:left="900" w:right="900" w:header="360" w:footer="360"/>
+        <w:pgMar w:top="720" w:bottom="720" w:left="900" w:right="900" w:header="360" w:footer="360" w:gutter="0"/>
     </w:sectPr>
   </w:body>
 </w:document>'''
@@ -2653,6 +2656,48 @@ def _shift_signature(rec):
     return (_norm_verif_text(rec.get('day')), ' | '.join(rec.get('col2') or []), ' | '.join(rec.get('col4') or []))
 
 
+DOCX_REQUIRED_PARTS = ['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/styles.xml', 'word/fontTable.xml']
+_JC_ALLOWED = {'start', 'center', 'end', 'both', 'mediumKashida', 'distribute', 'numTab', 'highKashida', 'lowKashida', 'thaiDistribute', 'left', 'right'}
+
+
+def _check_docx_structure(xml_text, zip_names=None):
+    """Rà các lỗi cấu trúc OOXML đã từng làm Word báo 'Word experienced an error trying to open the file'."""
+    import xml.etree.ElementTree as ET
+    W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
+    issues = []
+    if zip_names is not None:
+        for part in DOCX_REQUIRED_PARTS:
+            if part not in zip_names:
+                issues.append(f"Cấu trúc OOXML: thiếu thành phần {part} trong gói .docx")
+    try:
+        root = ET.fromstring(xml_text.encode('utf-8') if isinstance(xml_text, str) else xml_text)
+    except Exception as e:
+        issues.append(f"Cấu trúc OOXML: word/document.xml không đọc được ({e})")
+        return issues
+    for jc in root.iter(W + 'jc'):
+        val = jc.get(W + 'val')
+        if val is not None and val not in _JC_ALLOWED:
+            issues.append(f"Cấu trúc OOXML: w:jc nhận giá trị không hợp lệ '{val}' (schema ST_Jc)")
+            break
+    for pg in root.iter(W + 'pgMar'):
+        missing = [a for a in ('top', 'right', 'bottom', 'left', 'header', 'footer', 'gutter') if pg.get(W + a) is None]
+        if missing:
+            issues.append("Cấu trúc OOXML: w:pgMar thiếu thuộc tính bắt buộc " + ', '.join('w:' + a for a in missing))
+    for trPr in root.iter(W + 'trPr'):
+        kids = [c.tag for c in list(trPr)]
+        if W + 'tblHeader' in kids and W + 'cantSplit' in kids and kids.index(W + 'cantSplit') > kids.index(W + 'tblHeader'):
+            issues.append("Cấu trúc OOXML: w:trPr sai thứ tự con (w:cantSplit phải đứng trước w:tblHeader)")
+            break
+    for tcMar in root.iter(W + 'tcMar'):
+        order = {'top': 0, 'start': 1, 'left': 2, 'bottom': 3, 'end': 4, 'right': 5}
+        kids = [c.tag.replace(W, '') for c in list(tcMar)]
+        seq = [order[k] for k in kids if k in order]
+        if seq != sorted(seq):
+            issues.append("Cấu trúc OOXML: w:tcMar sai thứ tự con (top, left, bottom, right)")
+            break
+    return issues
+
+
 def verify_exported_docx(docx_path, elements, doc_meta, team_key, roster=None):
     """Đối chiếu trực tiếp file Word (.docx) vừa xuất với KH tổng (PDF).
     Trả về báo cáo dict {ok, fields, issues, missing, extra, duplicates, shared_shifts, ...}."""
@@ -2680,6 +2725,7 @@ def verify_exported_docx(docx_path, elements, doc_meta, team_key, roster=None):
     }
 
     with zipfile.ZipFile(docx_path, 'r') as z:
+        zip_names = set(z.namelist())
         xml_text = z.read('word/document.xml').decode('utf-8')
     parsed = parse_docx_document_xml(xml_text)
     got_shifts = _extract_exported_shifts(parsed)
@@ -2779,6 +2825,9 @@ def verify_exported_docx(docx_path, elements, doc_meta, team_key, roster=None):
     if _norm_verif_text(doc_meta.get('noi_nhan', '')):
         if 'Nơi nhận' not in all_text:
             report['meta_issues'].append("Thiếu mục 'Nơi nhận' trong file Word xuất ra")
+
+    # Kiểm tra cấu trúc OOXML (ISO/IEC 29500-1): các lỗi này làm Microsoft Word từ chối mở file
+    report['meta_issues'].extend(_check_docx_structure(xml_text, zip_names))
 
     # Kết luận: chỉ ok khi không còn sai lệch nào
     total_issues = sum(len(f['issues']) for f in fields.values()) + len(report['missing']) + len(report['extra']) + len(report['duplicates']) + len(report['meta_issues'])

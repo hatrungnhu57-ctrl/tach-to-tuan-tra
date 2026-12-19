@@ -2436,7 +2436,47 @@ function verifyShiftPair(exp, got, rowIdxInDay, known, fields) {
     }
 }
 
-function verifyExportedDocxXml(documentXml, allRuns, docMetadata, teamKey, roster) {
+const DOCX_REQUIRED_PARTS = ['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/styles.xml', 'word/fontTable.xml'];
+const JC_ALLOWED = new Set(['start', 'center', 'end', 'both', 'mediumKashida', 'distribute', 'numTab', 'highKashida', 'lowKashida', 'thaiDistribute', 'left', 'right']);
+
+// Rà các lỗi cấu trúc OOXML đã từng làm Word báo "Word experienced an error trying to open the file".
+function checkDocxStructure(documentXml, zipPartNames) {
+    const issues = [];
+    if (zipPartNames) {
+        DOCX_REQUIRED_PARTS.forEach(part => { if (!zipPartNames.includes(part)) issues.push(`Cấu trúc OOXML: thiếu thành phần ${part} trong gói .docx`); });
+    }
+    // w:jc (ST_Jc): chỉ nhận start/center/end/both/...; "justify" không hợp lệ
+    let m;
+    const jcRe = /<w:jc\b[^>]*\bw:val="([^"]*)"/g;
+    while ((m = jcRe.exec(documentXml)) !== null) {
+        if (!JC_ALLOWED.has(m[1])) { issues.push(`Cấu trúc OOXML: w:jc nhận giá trị không hợp lệ '${m[1]}' (schema ST_Jc)`); break; }
+    }
+    // w:pgMar: đủ thuộc tính bắt buộc, kể cả w:gutter
+    const pgRe = /<w:pgMar\b([^>]*)\/?>/g;
+    while ((m = pgRe.exec(documentXml)) !== null) {
+        const missing = ['top', 'right', 'bottom', 'left', 'header', 'footer', 'gutter'].filter(a => !new RegExp(`\\bw:${a}="`).test(m[1]));
+        if (missing.length) { issues.push('Cấu trúc OOXML: w:pgMar thiếu thuộc tính bắt buộc ' + missing.map(a => 'w:' + a).join(', ')); break; }
+    }
+    // w:trPr: cantSplit (và các phần tử khác của CT_TrPrBase) phải đứng trước tblHeader
+    const trPrRe = /<w:trPr>([\s\S]*?)<\/w:trPr>/g;
+    while ((m = trPrRe.exec(documentXml)) !== null) {
+        const ih = m[1].indexOf('<w:tblHeader');
+        const ic = m[1].indexOf('<w:cantSplit');
+        if (ih >= 0 && ic >= 0 && ic > ih) { issues.push('Cấu trúc OOXML: w:trPr sai thứ tự con (w:cantSplit phải đứng trước w:tblHeader)'); break; }
+    }
+    // w:tcMar: thứ tự con theo CT_TcMar là top, start, left, bottom, end, right
+    const order = { top: 0, start: 1, left: 2, bottom: 3, end: 4, right: 5 };
+    const tcMarRe = /<w:tcMar>([\s\S]*?)<\/w:tcMar>/g;
+    while ((m = tcMarRe.exec(documentXml)) !== null) {
+        const kids = (m[1].match(/<w:(top|start|left|bottom|end|right)\b/g) || []).map(t => order[t.slice(3)]);
+        let okOrder = true;
+        for (let i = 1; i < kids.length; i++) if (kids[i] < kids[i - 1]) okOrder = false;
+        if (!okOrder) { issues.push('Cấu trúc OOXML: w:tcMar sai thứ tự con (top, left, bottom, right)'); break; }
+    }
+    return issues;
+}
+
+function verifyExportedDocxXml(documentXml, allRuns, docMetadata, teamKey, roster, zipPartNames) {
     if (!roster) roster = (officersByTeam && officersByTeam[teamKey]) ? officersByTeam[teamKey] : getTeam(teamKey).defaultOfficers;
     if (!docMetadata) docMetadata = {};
     const fields = {};
@@ -2535,6 +2575,9 @@ function verifyExportedDocxXml(documentXml, allRuns, docMetadata, teamKey, roste
     if (normVerifText(docMetadata.noiNhan || '') && !allText.includes('Nơi nhận')) {
         report.metaIssues.push("Thiếu mục 'Nơi nhận' trong file Word xuất ra");
     }
+
+    // Kiểm tra cấu trúc OOXML (ISO/IEC 29500-1): các lỗi này làm Microsoft Word từ chối mở file
+    report.metaIssues.push(...checkDocxStructure(documentXml, zipPartNames || null));
 
     report.totalIssues = Object.keys(fields).reduce((n, k) => n + fields[k].issues.length, 0)
         + report.missing.length + report.extra.length + report.duplicates.length + report.metaIssues.length;
@@ -2658,6 +2701,8 @@ function makeRPr(font = "Times New Roman", bold = false, italic = false, sz = 20
 }
 
 function makePPr(align = "left", spaceAfter = 40, spaceBefore = 0, lineSpacing = 240) {
+    // ST_Jc (ISO/IEC 29500-1) chỉ nhận start/center/end/both/...; "justify" KHÔNG hợp lệ -> Word từ chối mở file.
+    if (align === "justify") align = "both";
     let xml = `<w:pPr><w:spacing w:before="${spaceBefore}" w:after="${spaceAfter}" w:line="${lineSpacing}" w:lineRule="auto"/>`;
     if (align !== "left") xml += `<w:jc w:val="${align}"/>`;
     xml += `</w:pPr>`;
@@ -2679,7 +2724,8 @@ function makeTcPr(widthDxa, vMerge = null, gridSpan = null, shading = null, vAli
         </w:tcBorders>`;
     }
     if (shading) xml += `<w:shd w:val="clear" w:fill="${shading}"/>`;
-    xml += `<w:tcMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tcMar>`;
+    // Thứ tự con của CT_TcMar theo schema: top, (start, left), bottom, (end, right)
+    xml += `<w:tcMar><w:top w:w="40" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tcMar>`;
     if (vAlign) xml += `<w:vAlign w:val="${vAlign}"/>`;
     xml += `</w:tcPr>`;
     return xml;
@@ -2767,7 +2813,7 @@ async function exportDocxFile(schedule, teamKey) {
         const r1TcPr = makeTcPr(15000, null, 6, "D9E1F2", "center", true);
         const r1PPr = makePPr("center", 0, 0, 240);
         const r1RPr = makeRPr("Times New Roman", true, false, 24);
-        tableRowsXml += `<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr><w:tc>${r1TcPr}<w:p>${r1PPr}<w:r>${r1RPr}<w:t>Nội dung</w:t></w:r></w:p></w:tc></w:tr>`;
+        tableRowsXml += `<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr><w:tc>${r1TcPr}<w:p>${r1PPr}<w:r>${r1RPr}<w:t>Nội dung</w:t></w:r></w:p></w:tc></w:tr>`;
 
         // Row 2: Headers
         const colHeaders = [
@@ -2779,7 +2825,7 @@ async function exportDocxFile(schedule, teamKey) {
             { t: "Sử dụng xe tuần tra, kiểm soát,\nphương tiện, thiết bị kỹ thuật,\nnghiệp vụ, vũ khí, công cụ hỗ trợ", w: 3700 }
         ];
 
-        tableRowsXml += `<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>`;
+        tableRowsXml += `<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>`;
         colHeaders.forEach(ch => {
             const tcPr = makeTcPr(ch.w, null, null, "F2F2F2", "center", true);
             const linesXml = ch.t.split('\n').map(l => {
@@ -2841,7 +2887,7 @@ async function exportDocxFile(schedule, teamKey) {
         const noiNhanLines = (md.noiNhan || "").split('\n').map(x => x.trim()).filter(Boolean);
         let introXml = '';
         if (introText) {
-            introXml = `<w:p>${makePPr("left", 40, 0, 240)}<w:r>${makeRPr("Times New Roman", false, false, 22)}<w:t xml:space="preserve">${escapeXml(introText)}</w:t></w:r></w:p>`;
+            introXml = `<w:p>${makePPr("both", 40, 0, 240)}<w:r>${makeRPr("Times New Roman", false, false, 22)}<w:t xml:space="preserve">${escapeXml(introText)}</w:t></w:r></w:p>`;
         }
         let afterTableXml = '';
         if (sec2Heading || sec2Text) {
@@ -2928,7 +2974,7 @@ async function exportDocxFile(schedule, teamKey) {
     ${afterTableXml}
     <w:sectPr>
         <w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>
-        <w:pgMar w:top="720" w:bottom="720" w:left="900" w:right="900" w:header="360" w:footer="360"/>
+        <w:pgMar w:top="720" w:bottom="720" w:left="900" w:right="900" w:header="360" w:footer="360" w:gutter="0"/>
     </w:sectPr>
   </w:body>
 </w:document>`;
@@ -2938,9 +2984,9 @@ async function exportDocxFile(schedule, teamKey) {
         try {
             const verifyRuns = window._lastAllRuns || [];
             if (verifyRuns.length && typeof verifyExportedDocxXml === 'function') {
-                verifyReport = verifyExportedDocxXml(documentXml, verifyRuns, md, teamKey, officersByTeam[teamKey] || getTeam(teamKey).defaultOfficers);
+                verifyReport = verifyExportedDocxXml(documentXml, verifyRuns, md, teamKey, officersByTeam[teamKey] || getTeam(teamKey).defaultOfficers, ['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/styles.xml', 'word/fontTable.xml']);
                 showCheckPanel();
-                renderVerificationPanel(verifyReport, `Tổ ${getTeam(teamKey).label}`);
+                renderVerificationPanel(verifyReport, getTeam(teamKey).label);
                 window._lastVerificationByTeam = window._lastVerificationByTeam || {};
                 window._lastVerificationByTeam[teamKey] = verifyReport;
             }
@@ -2948,7 +2994,7 @@ async function exportDocxFile(schedule, teamKey) {
             console.error('Lỗi tự kiểm tra file Word:', vErr);
             verifyReport = { ok: false, team: teamKey, teamLabel: getTeam(teamKey).label, shiftsChecked: 0, shiftsExpected: 0, totalIssues: 1, fields: {}, missing: [], extra: [], duplicates: [], sharedShifts: [], metaIssues: ['Không chạy được bộ tự kiểm tra: ' + vErr.message], classificationWarnings: [] };
             showCheckPanel();
-            renderVerificationPanel(verifyReport, `Tổ ${getTeam(teamKey).label}`);
+            renderVerificationPanel(verifyReport, getTeam(teamKey).label);
         }
 
         zip.file('[Content_Types].xml', contentTypesXml);

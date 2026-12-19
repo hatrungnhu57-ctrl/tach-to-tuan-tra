@@ -24,6 +24,7 @@
 4. **Tự kiểm tra sau khi xuất Word (đối chiếu trực tiếp file thực tế với KH tổng):**
    - Phần mềm đọc lại `word/document.xml` của file `.docx` vừa tạo, đối chiếu từng ca với PDF gốc ở 8 trường: Ngày/tháng, Thành phần CBCS, Lực lượng phối hợp, Thời gian, Tuyến/địa bàn/lý trình, Hình thức TTKS, Nhiệm vụ/chuyên đề, Phương tiện/thiết bị kỹ thuật; đồng thời kiểm tra ca thiếu/thừa/trùng, ca xuất hiện ở nhiều tổ, thể thức văn bản và số mét chỉ số trên.
    - Nếu còn bất kỳ sai lệch nào, phần mềm cảnh báo rõ và **không báo thành công hoàn toàn**; chỉ báo khớp khi tất cả 8 trường và thể thức đều khớp.
+   - Đồng thời rà **cấu trúc OOXML** của gói `.docx` (đủ thành phần `[Content_Types].xml`, `_rels`, `word/document.xml`…; giá trị `w:jc` hợp lệ theo `ST_Jc`; `w:pgMar` đủ thuộc tính bắt buộc kể cả `w:gutter`; thứ tự thẻ con của `w:trPr` và `w:tcMar` đúng schema ISO/IEC 29500) — mọi lỗi cấu trúc đều được tính vào sai lệch và chặn báo thành công.
    - Giao diện hiển thị cảnh báo phân loại ca (ca tạm giữ / điều động / nhiều tổ) để người dùng xác nhận trước khi dùng chính thức.
 
 5. **Chạy trực tiếp 100% Offline hoặc Trình duyệt Web:**
